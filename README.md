@@ -523,6 +523,56 @@ instance `2> error.log` to collect them.
 
 ---
 
+## Production signals (PostHog) (C3)
+
+What the running application reports about itself to a PostHog project: its **errors**, the
+**identity** of whoever they reached, and its **logs**. One module does it,
+[`src/oceens/core/production_signals.py`](src/oceens/core/production_signals.py), and it is
+**off unless the three settings are set**: with none set the service runs exactly as before.
+
+| Part | Where |
+|------|-------|
+| The three settings, all or none | `read_settings()`, lines 42-55: `POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST`, `POSTHOG_ENVIRONMENT`. Some but not all: `ValueError: <NAME> missing`, and the service refuses to start. Documented in [`.env.example`](.env.example) lines 77-88. |
+| A context for what is sent | `context(identity, **tags)`, lines 135-152: an exception leaving it is sent with `identity` as the user and `tags` as properties, then raised unchanged. It does nothing when the signals are off. |
+| An exception the code catches | `report_caught_exception(exception)`, lines 155-162. A caught exception never leaves its context, so each `except` that answers for itself calls this before answering, and the answer does not change. 34 call sites. |
+| The web server, one identity per request | [`main.py`](src/oceens/main.py) lines 173-179: a middleware opens a context per request with the signed-in user's email (`identity=user and user.get("email")`). `start()` and `stop()` are at lines 132 and 155. |
+| The summaries daemon | [`summaries_generator_daemon.py`](src/oceens/summaries_generator_daemon.py): `start("oceens-summaries")` at line 322, `distinct_id` `oceens-summaries` at line 334 (its errors are counted in surveys, not users), and a `survey_id` tag around each summary at line 348. |
+| Tests | [`tests/test_production_signals.py`](tests/test_production_signals.py), against a local stub of PostHog's ingestion host: nothing starts when unset, a partial setting refuses to start, a route that raises answers the same 500 off or on, a caught exception is sent with the user's email and the same answer, the daemon's provider failures are sent as `oceens-summaries` with their `survey_id`. |
+
+It reached the fork in two pull requests, both merged:
+
+- [PR #15](https://github.com/ENISSAY39/OceENS_fork/pull/15), 16 October 2026: the module,
+  the web server's and the daemon's wiring, and the deploy writing each environment's
+  settings. Its commits include `2fdb3c7` (the daemon's provider failures and the unreadable
+  exchange rate) and `66c0bb9` (the unexpected failures the daemon's safety net catches).
+- [PR #16](https://github.com/ENISSAY39/OceENS_fork/pull/16), 17 October 2026: the 20 caught
+  exceptions still left (provider test, survey, template, student, user and summary routes, the
+  survey-deletion helper), in commits `a701c70`, `f5164dd` and `c4d22f6`.
+
+Each deploy writes `POSTHOG_HOST=https://eu.i.posthog.com` and `POSTHOG_ENVIRONMENT` (`staging`
+or `production`) to its app
+([`action.yml`](.github/actions/deploy-to-app-service/action.yml) lines 75-76), and the
+token from the Environment's `POSTHOG_PROJECT_TOKEN` secret (see
+[How the fork is deployed](#how-the-fork-is-deployed)). A deploy stops before building if that
+secret is missing.
+
+**Not read yet.** No production signal has been read, and none is claimed here.
+
+- **Production predates the wiring.** The only Promotion, run `38384524251`, deployed commit
+  `7291905` on 13 October 2026, three days before PR #15 was merged. No Promotion has run
+  since, so production runs an image that cannot send anything: "no error in PostHog" means
+  "not wired" there, not "no error".
+- **Staging has received the wiring**, with every deploy of the default branch since PR #15
+  (for example runs `38960317440` and `39010671386`). This README does not show an event that
+  arrived from it. TODO(evidence): the exception provoked on staging, with the PostHog issue's
+  URL.
+
+What was read from the code and the pull requests, and what is left to do with it, is in
+[docs/error-ledger.md](docs/error-ledger.md): the ranking query, two defects left for later,
+a fix still to be proved after a deploy, and the signals that misled.
+
+---
+
 ## Project structure
 
 Everything that Python imports lives under `src/oceens/`, a single installable package.
@@ -546,11 +596,17 @@ OceENS/
 ├── AGENTS.md, CLAUDE.md          # Conventions for coding agents
 ├── tach.toml                     # The package boundary rule, checked by `tach check`
 │
+├── .github/
+│   ├── workflows/                #   architecture.yml (checks, deploy to staging), promote.yml
+│   └── actions/deploy-to-app-service/  # The deploy steps both workflows share
+│
 ├── scripts/
 │   └── check_cycles.py           #   Rejects import cycles between packages
 │
 ├── docs/
-│   ├── smoke-test.md             #   Manual validation procedure (no CI yet)
+│   ├── smoke-test.md             #   Manual validation procedure (CI runs only the tests and the two checks)
+│   ├── c1-non-functional.md      #   The summaries-delay requirement and its evidence (C1)
+│   ├── error-ledger.md           #   Error Ledger skeleton: ranking, left for later (C3)
 │   ├── adr/                      #   Architecture decision records
 │   └── agents/                   #   Issue tracker, triage labels, domain docs
 │
@@ -697,6 +753,29 @@ duplicates are refused.
 
 ---
 
+## Non-functional requirements (C1)
+
+The requirement defended for this fork is **how soon a closed survey's summaries are ready**,
+from the click on "generate": within **1 h 30**, even in the worst case, and longer only with
+an estimated time shown instead of a bare "12/45". The evidence, criterion by criterion
+(C1.a to C1.e), with the file and line of each claim, is in
+**[docs/c1-non-functional.md](docs/c1-non-functional.md)**.
+
+| | |
+|---|---|
+| The numbers | 85 jobs × 22 s ≈ 31 min typical, 85 × 120 s ≈ 2 h 50 worst case on the survey measured: the worst case is beyond the requirement. Assumptions A to D and their checks: [`design-document-v1.md`](issue-107-measurements/design-document-v1.md). |
+| The seam | `oceens.summary_progress`, [`progress()`](src/oceens/summary_progress/__init__.py), with the duration of a job in one place ([`SECONDS_PER_JOB = 22`](src/oceens/summary_progress/_progress.py)). The Spec: [`spec-summary-progress.md`](issue-107-measurements/spec-summary-progress.md). |
+| The test | [`tests/test_summary_progress.py`](tests/test_summary_progress.py), written before the module (commits `9e63360`, red, then `6d3d366`, green; [PR #11](https://github.com/ENISSAY39/OceENS_fork/pull/11)). |
+
+> **Not done yet.** No page calls `progress()`: the three dashboards in `routers/pages.py`
+> still count their own survey's rows, so a programme manager still sees no estimated time.
+> The page also lacks one sentence saying until what N the requirement holds, and the limit
+> of the single summaries daemon is described but not stated as the limit. Both are listed in
+> [C1.c](docs/c1-non-functional.md#c1c--the-seam-that-holds-the-number) and
+> [C1.e](docs/c1-non-functional.md#c1e--where-it-holds-and-where-it-breaks).
+
+---
+
 ## Deployment checklist
 
 - [ ] `.env` created with the real Azure credentials and a dedicated `SECRET_KEY`
@@ -745,6 +824,7 @@ never in a committed file, and none takes its value from `.env.example`:
 | `SECRET_KEY` | secret | Signs the session cookies |
 | `DEV_LOGIN_KEY` | secret | Key asked by the dev sign-in |
 | `MISTRAL_API_KEY` | secret | Key of the default LLM provider |
+| `POSTHOG_PROJECT_TOKEN` | secret | Token of the PostHog project the app reports to ([production signals](#production-signals-posthog-c3)) |
 
 A job stops before it builds or deploys if one of them is missing. Every deploy also writes
 `AUTH_MODE=dev`: both apps hold generated data and no real users, so they sign in through the
@@ -780,14 +860,172 @@ keeps its image.
   ([What the first start does](#what-the-first-start-does)).
 - **The wait proves that an app answers, not which image answers.** App Service keeps the
   previous container serving until the new one has started, so a `200` can come from the
-  previous image.
+  previous image. This is the first gap of
+  [What the pipeline does not catch](#what-the-pipeline-does-not-catch-c2f).
+
+### What the pipeline does not catch (C2.f)
+
+A green run means that `architecture` and `test` passed, that the image was built and set on
+the app, and that `/dev/login` answered `200`. It does not mean the new revision is the one
+serving, that the summaries daemon works, or that the Promotion behaves on a failure. Five
+gaps, each with the test that would catch it. **None of these tests exists yet.**
+
+1. **The wait checks `/dev/login`, not the revision.** The wait step
+   ([`action.yml`](.github/actions/deploy-to-app-service/action.yml) lines 100-124) polls
+   until `/dev/login` answers `200`, and [Known limits](#known-limits) says why that is not
+   enough. The logs fit it: in all 9 staging deploys read, the wait ended 0 or 1 s after the
+   image was set, against 77 s for the one wait that really waited (production's first deploy,
+   run `38384524251`: `404`, `404`, no answer, then `200`). I did not prove that the previous
+   container answered. Nothing in the app serves its revision either: the image carries it as
+   a label ([`architecture.yml`](.github/workflows/architecture.yml) line 86), which the
+   running app does not expose.
+   **The test:** make the app serve the commit it was built from, and have the wait compare
+   it with `GITHUB_SHA`. A deploy whose served revision is still the previous commit's then
+   fails at the limit instead of passing.
+2. **The summaries daemon is not exercised in CI** ([`EPF-MDE/OceENS#135`](https://github.com/EPF-MDE/OceENS/issues/135)).
+   The image starts one process, and the daemon starts only because every deploy writes
+   `RUN_SUMMARIES_DAEMON=1` (`action.yml` line 70). The only test that touches the daemon,
+   [`tests/test_production_signals.py`](tests/test_production_signals.py), replaces its steps
+   with fakes and calls `process_summary` directly. #135 is this failure mode: run from the
+   image, no summary was written and nothing said so. Its fix was documentation and the
+   deploy's `RUN_SUMMARIES_DAEMON=1`; nothing checks that the daemon then runs.
+   **The test:** in CI, start the built image with `RUN_SUMMARIES_DAEMON=1` against a stub LLM,
+   insert one pending summary, and wait for it to reach `http_status = 200`. It fails if the
+   row stays at `0`.
+3. **The Promotion's skip of a failed deploy has never been observed**
+   ([PR #13](https://github.com/ENISSAY39/OceENS_fork/pull/13): "has not been observed on this
+   fork"). That still holds: every `deploy to staging` job on the default branch has passed,
+   and the one `promote` run took the newest run at once, so the skip branch
+   ([`promote.yml`](.github/workflows/promote.yml) lines 41-52) has never run.
+   **The test:** give the search a list of runs whose newest failed its deploy and an older
+   one passed, and check it logs the first as skipped and promotes the second. Then once for
+   real: make one deploy fail on purpose (emptying a staging Environment setting stops the job
+   before anything is built) and start the Promotion.
+4. **The branch name is hard-coded.** `deploy to staging` runs only when
+   `github.ref == 'refs/heads/course-2026-fallback-clean-bench'`
+   ([`architecture.yml`](.github/workflows/architecture.yml) line 32), while the Promotion
+   reads `github.event.repository.default_branch` (`promote.yml` line 37).
+   [PR #14](https://github.com/ENISSAY39/OceENS_fork/pull/14) accepts that trade-off. Change
+   the default branch and staging stops being deployed with a green run, and the Promotion
+   fails for lack of a passed deploy on the new branch.
+   **The test:** a job that compares the branch named on that line with the repository's
+   default branch (`gh repo view --json defaultBranchRef`) and fails the day they differ.
+5. **The 700 s limit has not been measured on this plan.** The limit
+   (`action.yml` lines 100-102 and 109) is the one upstream measured on its own plan
+   (`EPF-MDE/OceENS#169`), and the comment says it is not measured on this one. Here the
+   longest wait seen is 77 s, so 700 s is about nine times the only slow wait there is.
+   **The test:** measure it. Deploy to a cold app ten times (a restart, or a fresh app),
+   record the time until the new revision answers (which needs gap 1 closed to mean anything),
+   and set the limit from the worst case with a margin. Prove the failing path once too: an
+   image that never starts must fail the job at the limit, not hang.
+
+### What one push costs (C2.g)
+
+Figures read from `gh run list` and `gh run view` on `ENISSAY39/OceENS_fork`, read-only, on 11
+December 2026: the 43 runs of `architecture.yml` (2 October to 11 December 2026) and the one
+`promote` run. A job's time is its `completedAt` minus its `startedAt`, in whole seconds, and
+skipped jobs are left out. The fork is public: I read no billing figure, so these are seconds
+of job time, not minutes billed.
+
+| Job | When it runs | Seen over the runs |
+|-----|--------------|--------------------|
+| `architecture` | every push and pull request | 7 to 13 s (43 runs), median 9 s |
+| `test` | every push and pull request, since [PR #11](https://github.com/ENISSAY39/OceENS_fork/pull/11) | 9 to 21 s (29 runs), median 14 s |
+| `deploy to staging` | a push to the default branch whose two checks passed | 36 to 118 s (9 runs), median 78 s |
+
+- **A push to the default branch** that deploys costs **84 to 141 s** of job time, median
+  107 s (8 first-attempt runs), so about **1.4 to 2.4 runner-minutes**. Of that, the build and
+  push of the image takes 36 to 51 s, setting the image and writing the settings 17 to 56 s,
+  and the wait for `200` 0 or 1 s. A re-run of the deploy alone costs less: run
+  `38376530741`, attempt 3, took **36 s**, and its log says the image was "already built"
+  (its two checks, 8 and 12 s, ran in an earlier attempt).
+- **A push to any other branch** costs 19 to 32 s once `test` exists (9 runs): the two checks,
+  with `deploy to staging` reported as skipped, so no runner starts for it.
+- **Feature-branch work pays twice.** The workflow runs `on: push` and `on: pull_request`
+  with no filter ([`architecture.yml`](.github/workflows/architecture.yml) lines 3-5), so
+  every push to a branch with an open pull request runs the checks twice on the same commit:
+  19 to 32 s for the push run and 20 to 28 s for the pull request run, **40 to 59 s** for the
+  7 commits that have both. For example `c4d22f6`: 32 s, then 25 s. Merging then pays the
+  default-branch push, about 107 s, once more.
+- **The Promotion** costs about 2 min: run `38384524251` took `find staging's last green
+  deploy` 5 s and `promote to production` 115 s, 77 s of which was production's first wait for
+  `200`.
+
+How the pipeline keeps that cost down, and where it does not:
+
+- **One image per commit, built once.** The deploy builds the image of the pushed commit only
+  if `docker manifest inspect` finds no image tagged with that commit
+  ([`architecture.yml`](.github/workflows/architecture.yml) lines 72-90), so a re-run reuses
+  it. Only a push to the default branch builds an image: a feature branch's commits get none,
+  the commit that lands on the default branch gets one.
+- **The Promotion builds nothing** ([`promote.yml`](.github/workflows/promote.yml) lines 1-3).
+  It takes the tag of staging's last green deploy, so production only runs an image whose
+  deploy to staging passed.
+- **One deploy at a time.** `deploy to staging` and `promote to production` each have a
+  `concurrency` group with `cancel-in-progress: false`
+  (`architecture.yml` lines 38-41, `promote.yml` lines 65-68): a second deploy waits for the
+  first instead of cancelling it. GitHub keeps at most one waiting run per group, so a third
+  push in quick succession replaces the one waiting; that is documented GitHub behaviour, and
+  I have not seen it on this fork.
+- **The actions are pinned to exact versions**, not to a moving major tag:
+  `actions/checkout@v7.0.1` (`architecture.yml` lines 12, 22 and 46, `promote.yml` line 74),
+  `astral-sh/setup-uv@v10.2.0` (`architecture.yml` lines 13 and 23) and `azure/login@v3.1.0`
+  (`architecture.yml` line 94, `promote.yml` line 102), with `uv sync --locked` for the
+  dependencies. A run therefore does not change under a push that did not touch the workflow.
+  They are tags, not commit SHAs: a tag can be moved, and the SonarCloud quality gate on
+  [PR #11](https://github.com/ENISSAY39/OceENS_fork/pull/11) flags it, among other things.
+
+**Two things are not pinned, and I found no reason written down for either.**
+
+- **The Dockerfile's base images float.** [`Dockerfile`](Dockerfile) starts `FROM
+  python:3.12-slim` (line 1) and copies `ghcr.io/astral-sh/uv:0.9` (line 5): both are tags that
+  move with patch releases. The workflows are pinned to exact versions and the artefact they
+  build is not, which is an inconsistency I cannot explain. Building each commit once limits
+  the effect: an image already built is never rebuilt, so the drift shows in the next commit's
+  image.
+- **The runner floats too.** `runs-on: ubuntu-latest` was Ubuntu 24.04 in run `38384524251`
+  (13 October) and Ubuntu 26.04 in run `48762119693` (11 December), both green.
+
+---
+
+## Required checks (C2.c)
+
+The two checks of `.github/workflows/architecture.yml`, `architecture` and `test`, are meant
+to be required before anything is merged into the default branch. **That is not enforced
+today.**
+
+- **What happened.** [PR #12](https://github.com/ENISSAY39/OceENS_fork/pull/12), branch
+  `demo/broken-test`, commit `b30d3aa`, puts a duration back to 20 s so that `test` fails. On
+  2 October 2026 GitHub refused to merge it: ["the base branch policy prohibits the
+  merge"](https://github.com/ENISSAY39/OceENS_fork/pull/12#issuecomment-5955283664). The PR
+  names the ruleset that did it, `required-checks`. Its sibling, [PR
+  #7](https://github.com/ENISSAY39/OceENS_fork/pull/7), holds the red run of the architecture
+  check.
+- **What is true now.** The ruleset does not exist: the rulesets API of the fork
+  (`gh api repos/ENISSAY39/OceENS_fork/rulesets`) returns `[]`, the default branch has no
+  branch protection (HTTP 404, "Branch not protected"), and GitHub reports PR #12 as
+  mergeable with a merge state of `UNSTABLE`. A red check does not stop a merge today. The
+  refusal quoted above describes 2 October, not the present.
+- **What still stops a red commit from deploying, without any ruleset.** `deploy to staging`
+  `needs: [architecture, test]`
+  ([`architecture.yml`](.github/workflows/architecture.yml) line 31), and the Promotion only
+  takes a run whose deploy to staging passed. A red commit can reach the default branch, but
+  neither staging nor production receives it.
+- **TODO(ruleset URL):** recreate the `required-checks` ruleset, requiring `architecture` and
+  `test` on the default branch, and put its URL here
+  (`https://github.com/ENISSAY39/OceENS_fork/rules/<id>`). Until then, do not read this
+  section as a protection that holds.
 
 ---
 
 ## Validating a change
 
-The automated tests are still few (`uv run pytest`) and there is no CI, so behaviour is
-mostly on you: before proposing a change, run the tests, then the
+The automated tests are still few (`uv run pytest`). CI runs them, with the two checks
+below, on every push and pull request
+([`.github/workflows/architecture.yml`](.github/workflows/architecture.yml)), and the deploy
+to staging waits for `/dev/login` to answer. That leaves behaviour mostly on you
+([what the pipeline does not catch](#what-the-pipeline-does-not-catch-c2f)): before proposing a
+change, run the tests, then the
 manual procedure in **[docs/smoke-test.md](docs/smoke-test.md)**: static checks, startup
 from a fresh clone, Docker, exit codes on invalid configuration, and the LLM key. Then
 test the routes your change touches, on a throwaway SQLite database (never a copy of
@@ -819,4 +1057,4 @@ write an interface that satisfies it.
 
 ---
 
-**OcéEns team** — EPF
+**Gharbi Yassine** — EPF 5th Year Data & AI student.

@@ -1,9 +1,14 @@
 # Manual smoke test
 
 The repository's automated tests are still few (`uv run pytest`; the dev sign-in's are
-#85) and it has no CI (#78), so nothing upstream exercises behaviour. This procedure runs
-entirely **outside the process**: start from a fresh clone, start the application, and
-observe what it answers and with which exit code.
+#85). CI exists: `.github/workflows/architecture.yml` runs them on every push and pull
+request, with `tach check` and `check_cycles.py`, and its deploy to staging waits for
+`/dev/login` to answer; `.github/workflows/promote.yml` promotes staging's image to
+production. But no CI step starts the application from a fresh clone, checks an exit code on
+an invalid configuration, or exercises the summaries daemon, so most behaviour is still
+unchecked until you run this. This procedure runs entirely **outside the process**: start
+from a fresh clone, start the application, and observe what it answers and with which exit
+code.
 
 Run it before proposing a change that touches startup, configuration, dependencies or the
 container.
