@@ -1,8 +1,11 @@
-FROM python:3.12-slim
+# Both base images are pinned by digest, so one commit always builds on the same
+# bytes. The tag only says which release the digest was. To move to a newer one,
+# see "Refreshing the pinned base images" in docs/c2-cost-of-a-push.md.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 # uv installe les dépendances depuis uv.lock : mêmes versions que sur un poste
 # de développement, sans résolution au moment du build.
-COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.9@sha256:538e0b39736e7feae937a65983e49d2ab75e1559d35041f9878b7b7e51de91e4 /uv /uvx /bin/
 
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
