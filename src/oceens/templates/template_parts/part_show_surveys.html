@@ -7,6 +7,17 @@
 {% include 'template_parts/part_modal_prompt_choice.html'%}
 {% endif %}
 
+{# Temps restant estimé d'une génération de résumés, arrondi à la minute.
+   `summaries` associe à chaque sondage affiché son `SurveyProgress`
+   (oceens.summary_progress) : la page ne compte rien elle-même. #}
+{% macro time_left(seconds) -%}
+{%- set minutes = (seconds + 30) // 60 -%}
+{%- if minutes < 1 -%}il reste moins d'une minute
+{%- elif minutes < 60 -%}il reste environ {{ minutes }} min
+{%- else -%}il reste environ {{ minutes // 60 }} h {{ '%02d' | format(minutes % 60) }}
+{%- endif -%}
+{%- endmacro %}
+
 <style>
   .row-icon-summaries {
     color: #b42318;
@@ -229,6 +240,17 @@
     </div>
     <div class="sondage-row-meta">{{ survey['campus'] }} · {{ survey['school_year'] }}</div>
 
+    {% if can_generate_summaries and survey['is_generating'] %}
+    {% set survey_progress = summaries[survey['survey_id']] %}
+    {% if survey_progress.total > 0 %}
+    <div class="sondage-row-meta summaries-progress">
+      Résumés : {{ survey_progress.done }}/{{ survey_progress.total }}
+      · {% if survey_progress.finished %}terminés{% else %}{{ time_left(survey_progress.estimated_seconds_left) }}{% endif %}
+      · {{ survey_progress.errors }} en échec
+    </div>
+    {% endif %}
+    {% endif %}
+
     {% set survey_stats = stats_by_survey.get(survey['survey_id'], {}) %}
     {% if survey_stats %}
     <div class="survey-score-list" role="group" aria-label="Scores du sondage">
@@ -331,16 +353,13 @@
 
     {% if can_generate_summaries and survey['submissions_count'] > 0 %}
     {% if survey['is_generating'] %}
-    {% set survey_summaries = summaries.get(survey['survey_id'], {}) %}
-    {% set summaries_count = survey_summaries.get('summaries_count', 0) %}
-    {% set summaries_done = survey_summaries.get('summaries_done', 0) %}
-    {% set summaries_error = survey_summaries.get('summaries_error', 0) %}
-    {% if summaries_count > 0 and summaries_count == summaries_done + summaries_error %}
+    {% set survey_progress = summaries[survey['survey_id']] %}
+    {% if survey_progress.finished %}
     <button class="row-icon row-icon-summaries row-icon-summaries-done"
-      title="Génération des résumés terminée : {{ summaries_done }}/{{ summaries_count }} ({{ summaries_error }} erreur(s))">🤖</button>
+      title="Génération des résumés terminée : {{ survey_progress.done }}/{{ survey_progress.total }} ({{ survey_progress.errors }} en échec)">🤖</button>
     {% else %}
     <button class="row-icon row-icon-summaries row-icon-summaries-processing" onclick="window.location.reload();"
-      title="Génération des résumés en cours : {{ summaries_done }}/{{ summaries_count }} ({{ summaries_error }} erreur(s))">🤖</button>
+      title="Génération des résumés en cours : {{ survey_progress.done }}/{{ survey_progress.total }}, {{ time_left(survey_progress.estimated_seconds_left) }} ({{ survey_progress.errors }} en échec)">🤖</button>
     {% endif %}
     <form method="post" action="/api/surveys/{{ survey['survey_id'] }}/destroy-summaries" class="destroy-summaries"
       onsubmit="return confirm('Supprimer définitivement les résumés déjà générés ? Cette action est irréversible.');">
@@ -360,8 +379,7 @@
        synthèse générée : avant, il n'y a rien à facturer et le bouton
        n'afficherait qu'un zéro trompeur. #}
     {% if can_generate_summaries %}
-    {% set survey_done = summaries.get(survey['survey_id'], {}).get('summaries_done', 0) %}
-    {% if survey_done > 0 %}
+    {% if summaries[survey['survey_id']].done > 0 %}
     <button type="button" class="row-icon row-icon-cost" title="Coût des synthèses de ce sondage"
       aria-label="Coût des synthèses de ce sondage"
       data-cost-survey="{{ survey['survey_id'] }}"
