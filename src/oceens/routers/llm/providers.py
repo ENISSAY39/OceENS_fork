@@ -3,7 +3,7 @@
 import os
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from requests.exceptions import RequestException
+from requests.exceptions import HTTPError, RequestException
 from sqlmodel import func, select
 from oceens.core.auth import get_current_user
 from oceens.core.database import SessionDep
@@ -14,6 +14,7 @@ from oceens.services.llm_client import (
     ERROR_AUTH,
     ERROR_QUOTA,
     LLMConfigError,
+    classify_error,
     list_models,
     ping_generation,
 )
@@ -437,9 +438,26 @@ def test_provider(request: Request, provider_id: int, session: SessionDep):
         return JSONResponse(
             {"ok": False, "error": "Configuration invalide (voir les logs serveur)."}
         )
+    except HTTPError as error:
+        production_signals.report_caught_exception(error)
+        # Le fournisseur a été joint et a répondu par un statut d'erreur : ce
+        # n'est pas un serveur injoignable. Le corps reste dans les logs, il
+        # peut citer la clé envoyée.
+        status = getattr(error.response, "status_code", None)
+        logger.warning("Test fournisseur %s : HTTP %s : %s", provider.name, status, error)
+        if classify_error(status, None) == ERROR_AUTH:
+            return JSONResponse({
+                "ok": False,
+                "kind": ERROR_AUTH,
+                "error": "Clé d'API refusée par le fournisseur (voir les logs serveur).",
+            })
+        return JSONResponse({
+            "ok": False,
+            "error": f"Le fournisseur a répondu HTTP {status} (voir les logs serveur).",
+        })
     except RequestException as error:
         production_signals.report_caught_exception(error)
-        # Serveur injoignable, timeout, rÃ©ponse HTTP en erreur
+        # Serveur injoignable, timeout
         logger.warning("Test fournisseur %s : serveur injoignable : %s", provider.name, error)
         return JSONResponse(
             {"ok": False, "error": "Serveur injoignable (voir les logs serveur)."}
