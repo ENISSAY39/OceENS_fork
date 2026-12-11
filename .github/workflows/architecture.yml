@@ -84,7 +84,7 @@ jobs:
             docker build \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-              -t "$image" .
+              --build-arg "OCEENS_REVISION=$GITHUB_SHA" -t "$image" .
             docker push "$image"
           fi
           echo "image=$image" >> "$GITHUB_OUTPUT"

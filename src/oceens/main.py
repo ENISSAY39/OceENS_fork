@@ -59,6 +59,12 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 # Valeurs de RUN_SUMMARIES_DAEMON interprétées comme "activé"
 _TRUTHY = {"1", "true", "yes", "on"}
 
+# Chaque réponse porte le commit dont l'image a été construite : l'image le
+# reçoit du build (`--build-arg OCEENS_REVISION=<commit>`, voir le Dockerfile).
+# Le déploiement attend que cet en-tête vaille le commit déployé, puisque
+# l'ancien conteneur, qui répond aussi, porte l'ancien.
+REVISION_HEADER = "X-Oceens-Revision"
+
 
 def _maybe_start_summaries_daemon():
     """Lance le daemon de synthèses en process séparé si demandé par l'env.
@@ -194,6 +200,17 @@ def create_app():
 
         if response.status_code == 404 and request.url.path != "/":
             return RedirectResponse(url="/", status_code=303)
+        return response
+
+    # Déclaré en dernier, donc exécuté en premier : la redirection ci-dessus
+    # porte l'en-tête elle aussi. Une image construite sans le build arg dit
+    # `unknown`, qui ne vaut jamais un commit.
+    revision = os.environ.get("OCEENS_REVISION", "").strip() or "unknown"
+
+    @app.middleware("http")
+    async def name_the_revision(request: Request, call_next):
+        response = await call_next(request)
+        response.headers[REVISION_HEADER] = revision
         return response
 
     # Routeur d'authentification (login/logout/callback Azure Entra ID)

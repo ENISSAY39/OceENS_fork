@@ -98,26 +98,37 @@ runs:
         echo "$APP_NAME now runs $IMAGE"
 
     # /dev/login answers 200 without a session once the app has started and
-    # seeded. The limit is the one upstream measured on its own plan
-    # (EPF-MDE/OceENS#169), not yet measured on this one.
-    - name: Wait until the app answers
+    # seeded. The previous container answers 200 too until the new one has
+    # started, so a 200 alone does not say which image answered: every
+    # response names the commit its image was built from, in the
+    # X-Oceens-Revision header, and the wait only ends when that is the commit
+    # of the image deployed: the image's tag, which is GITHUB_SHA for staging
+    # and the commit of staging's last green run for the Promotion. The limit
+    # is the one upstream measured on its own plan (EPF-MDE/OceENS#169), not
+    # yet measured on this one.
+    - name: Wait until the app answers with the deployed commit
       shell: bash
       env:
         APP_NAME: ${{ inputs.app-name }}
+        IMAGE: ${{ inputs.image }}
       run: |
         url="https://$APP_NAME.azurewebsites.net/dev/login"
+        REVISION="${IMAGE##*:}"
         limit=700
+        headers=$(mktemp)
         start=$(date +%s)
         while true; do
-          status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "$url" || true)
+          : > "$headers"
+          status=$(curl -s -o /dev/null -D "$headers" -w '%{http_code}' --max-time 30 "$url" || true)
+          served=$(grep -i '^x-oceens-revision:' "$headers" | head -n 1 | cut -d: -f2- | tr -d ' \r' || true)
           elapsed=$(( $(date +%s) - start ))
-          if [ "$status" = 200 ]; then
-            echo "$url answers 200, ${elapsed} s after the image was set"
+          if [ "$status" = 200 ] && [ "$served" = "$REVISION" ]; then
+            echo "$url answers 200 from commit $served, ${elapsed} s after the image was set"
             exit 0
           fi
-          echo "${elapsed} s: $url answered ${status:-nothing}, waiting for 200"
+          echo "${elapsed} s: $url answered ${status:-nothing} from commit ${served:-unnamed}, waiting for 200 from $REVISION"
           if [ "$elapsed" -ge "$limit" ]; then
-            echo "$url did not answer 200 within $limit s" >&2
+            echo "$url did not answer 200 from commit $REVISION within $limit s" >&2
             exit 1
           fi
           sleep 15

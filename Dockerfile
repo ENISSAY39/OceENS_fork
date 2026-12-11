@@ -37,5 +37,12 @@ RUN uv sync --frozen
 # connaît l'adresse de son proxy la donne à la place (`-e FORWARDED_ALLOW_IPS=…`).
 ENV FORWARDED_ALLOW_IPS="*"
 
+# Le commit dont l'image est construite, que l'application renvoie dans
+# l'en-tête `X-Oceens-Revision` de chaque réponse : le déploiement attend qu'il
+# vaille le commit déployé (`--build-arg OCEENS_REVISION=$GITHUB_SHA`). Déclaré
+# en dernier, pour qu'un nouveau commit ne refasse aucune des couches au-dessus.
+ARG OCEENS_REVISION=unknown
+ENV OCEENS_REVISION=$OCEENS_REVISION
+
 # `oceens` est le point d'entrée installé avec le paquet (uvicorn sur 0.0.0.0:8000).
 CMD ["oceens"]
