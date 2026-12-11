@@ -534,7 +534,7 @@ What the running application reports about itself to a PostHog project: its **er
 |------|-------|
 | The three settings, all or none | `read_settings()`, lines 42-55: `POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST`, `POSTHOG_ENVIRONMENT`. Some but not all: `ValueError: <NAME> missing`, and the service refuses to start. Documented in [`.env.example`](.env.example) lines 77-88. |
 | A context for what is sent | `context(identity, **tags)`, lines 135-152: an exception leaving it is sent with `identity` as the user and `tags` as properties, then raised unchanged. It does nothing when the signals are off. |
-| An exception the code catches | `report_caught_exception(exception)`, lines 155-162. A caught exception never leaves its context, so each `except` that answers for itself calls this before answering, and the answer does not change. 34 call sites. |
+| An exception the code catches | `report_caught_exception(exception)`, lines 155-162. A caught exception never leaves its context, so each `except` that answers for itself calls this before answering, and the answer does not change. 35 call sites. |
 | The web server, one identity per request | [`main.py`](src/oceens/main.py) lines 173-179: a middleware opens a context per request with the signed-in user's email (`identity=user and user.get("email")`). `start()` and `stop()` are at lines 132 and 155. |
 | The summaries daemon | [`summaries_generator_daemon.py`](src/oceens/summaries_generator_daemon.py): `start("oceens-summaries")` at line 322, `distinct_id` `oceens-summaries` at line 334 (its errors are counted in surveys, not users), and a `survey_id` tag around each summary at line 348. |
 | Tests | [`tests/test_production_signals.py`](tests/test_production_signals.py), against a local stub of PostHog's ingestion host: nothing starts when unset, a partial setting refuses to start, a route that raises answers the same 500 off or on, a caught exception is sent with the user's email and the same answer, the daemon's provider failures are sent as `oceens-summaries` with their `survey_id`. |
@@ -769,12 +769,9 @@ an estimated time shown instead of a bare "12/45". The evidence, criterion by cr
 | The seam | `oceens.summary_progress`, [`progress()`](src/oceens/summary_progress/__init__.py), with the duration of a job in one place ([`SECONDS_PER_JOB = 22`](src/oceens/summary_progress/_progress.py)). The Spec: [`spec-summary-progress.md`](issue-107-measurements/spec-summary-progress.md). |
 | The test | [`tests/test_summary_progress.py`](tests/test_summary_progress.py), written before the module (commits `9e63360`, red, then `6d3d366`, green; [PR #11](https://github.com/ENISSAY39/OceENS_fork/pull/11)). |
 
-> **Not done yet.** No page calls `progress()`: the three dashboards in `routers/pages.py`
-> still count their own survey's rows, so a programme manager still sees no estimated time.
-> The page also lacks one sentence saying until what N the requirement holds, and the limit
-> of the single summaries daemon is described but not stated as the limit. Both are listed in
-> [C1.c](docs/c1-non-functional.md#c1c--the-seam-that-holds-the-number) and
-> [C1.e](docs/c1-non-functional.md#c1e--where-it-holds-and-where-it-breaks).
+> **Where the estimate stops holding.** One summaries daemon, a mean job at or below 24.2 s,
+> and until what N requirement D holds without an estimate: see
+> [ADR 0002](docs/adr/0002-summaries-queue-gives-the-estimate-at-22-s-per-job.md).
 
 ---
 
@@ -810,7 +807,9 @@ then deploys staging's image to **production**, a second app.
   same image. The package must be public, since the app pulls it without credentials.
 - **How.** The job logs in to Azure through OpenID Connect, writes staging's settings to
   the app, sets the app to the new image, then requests `/dev/login` until it answers
-  `200`. If it has not after 700 s, the job fails.
+  `200` with an `X-Oceens-Revision` header equal to the deployed commit (the previous
+  container answers `200` too, with the previous commit). If it has not after 700 s, the job
+  fails ([`action.yml`](.github/actions/deploy-to-app-service/action.yml) lines 109-135).
 
 The image starts one process, `oceens`. `launch.sh` started two, the website and
 `oceens-summaries`, so the deploy sets `RUN_SUMMARIES_DAEMON=1` and the website starts the
@@ -1011,10 +1010,11 @@ today.**
 
 ## Validating a change
 
-The automated tests are still few (`uv run pytest`). CI runs them, with the two checks
-below, on every push and pull request
-([`.github/workflows/architecture.yml`](.github/workflows/architecture.yml)), and the deploy
-to staging waits for `/dev/login` to answer. That leaves behaviour mostly on you
+The automated tests are still few (`uv run pytest`). CI runs two jobs, `test` (`pytest`)
+and `architecture` (the two checks below), on every pull request and on every push to the
+default branch ([`.github/workflows/architecture.yml`](.github/workflows/architecture.yml)
+lines 3-5, jobs at lines 8-9 and 18-19), and the deploy to staging waits for `/dev/login` to
+answer with the deployed commit. That leaves behaviour mostly on you
 ([what the pipeline does not catch](#what-the-pipeline-does-not-catch-c2f)): before proposing a
 change, run the tests, then the
 manual procedure in **[docs/smoke-test.md](docs/smoke-test.md)**: static checks, startup
