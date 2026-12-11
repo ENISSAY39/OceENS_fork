@@ -88,7 +88,7 @@ A commit pushed to a pull request's branch is now checked once, by its `pull_req
   ruleset requiring those two checks ([Required checks (C2.c)](../README.md#required-checks-c2c))
   still finds them on every pull request.
 - **The default branch is unchanged.** A push to it runs `architecture`, `test` and
-  `deploy to staging` as before (line 32 still names the branch). The Promotion reads only
+  `deploy to staging` as before (the `if` on line 32 reads the repository's default branch since #30). The Promotion reads only
   the push runs of the default branch
   ([`promote.yml`](../.github/workflows/promote.yml) line 39), and those still exist.
 
