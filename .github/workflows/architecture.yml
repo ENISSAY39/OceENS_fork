@@ -1,7 +1,7 @@
 name: architecture
 
 on:
-  push:
+  push: { branches: [course-2026-fallback-clean-bench] }  # other branches: their pull request runs the checks, once
   pull_request:
 
 jobs:
