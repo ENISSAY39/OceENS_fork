@@ -184,18 +184,15 @@ finished jobs (the 22 s is a constant), the 120 s cap, the daemon itself, and a 
 (when the model server is down, jobs fail in about 0.1 s each and the queue drains faster than
 announced).
 
+**Where the estimate itself stops holding** is
+[ADR 0002](adr/0002-summaries-queue-gives-the-estimate-at-22-s-per-job.md): the condition
+in one sentence (exactly one summaries daemon, and a mean job at or below 24.2 s), what a
+user sees when it breaks, the signal that would show it, and the alternatives rejected. It
+also says until what N requirement D holds without an estimate (245 jobs typical, 45 at the
+cap).
+
 **Not done yet, in this part:**
 
-- **There is no explicit "holds until N" sentence.** The pieces are there (245 jobs, 45 jobs,
-  the 3rd and 7th programme) and they are scattered over lines 56-60; nowhere does one
-  sentence say "the requirement holds until N". TODO(author): write that sentence from the
-  arithmetic at design document lines 56-60, and say which of the cases above it is about.
-- **The single-daemon limit is described but not stated as the limit.** One daemon takes one
-  job at a time, with no ordering by survey, on a GPU that also generates one at a time and is
-  shared with another course (design document line 74, line 99; Spec lines 102 and 105). What
-  is missing is the sentence that says: whatever the page shows, the delay cannot go below
-  what one daemon can process, and a second daemon or another GPU is what would move that
-  limit.
 - **The requirement is not stress-tested beyond the measured survey.** Nothing here has been
   run with 20 programmes clicking; lines 53-54 are arithmetic on 16 measured calls, not a
   load test.
