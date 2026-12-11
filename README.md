@@ -607,6 +607,7 @@ OceENS/
 │   ├── smoke-test.md             #   Manual validation procedure (CI runs only the tests and the two checks)
 │   ├── c1-non-functional.md      #   The summaries-delay requirement and its evidence (C1)
 │   ├── error-ledger.md           #   Error Ledger skeleton: ranking, left for later (C3)
+│   ├── c2-cost-of-a-push.md      #   What one push costs in CI, and what was cut (C2.g)
 │   ├── adr/                      #   Architecture decision records
 │   └── agents/                   #   Issue tracker, triage labels, domain docs
 │
@@ -919,72 +920,26 @@ gaps, each with the test that would catch it. **None of these tests exists yet.*
    and set the limit from the worst case with a margin. Prove the failing path once too: an
    image that never starts must fail the job at the limit, not hang.
 
-### What one push costs (C2.g)
+<!-- BEGIN cost-of-one-push (C2.g, #20): edit the figures in docs/c2-cost-of-a-push.md, not here -->
+### Cost of one push (C2.g)
 
-Figures read from `gh run list` and `gh run view` on `ENISSAY39/OceENS_fork`, read-only, on 11
-December 2026: the 43 runs of `architecture.yml` (2 October to 11 December 2026) and the one
-`promote` run. A job's time is its `completedAt` minus its `startedAt`, in whole seconds, and
-skipped jobs are left out. The fork is public: I read no billing figure, so these are seconds
-of job time, not minutes billed.
+Measured on the fork's 44 `architecture` runs, read-only, on 11 December 2026. The fork is
+public, so GitHub bills **0 minutes** for every run (`timing` endpoint, all 51 runs); the
+billed-equivalent is what a private repository would pay, each job rounded up to the minute.
 
-| Job | When it runs | Seen over the runs |
-|-----|--------------|--------------------|
-| `architecture` | every push and pull request | 7 to 13 s (43 runs), median 9 s |
-| `test` | every push and pull request, since [PR #11](https://github.com/ENISSAY39/OceENS_fork/pull/11) | 9 to 21 s (29 runs), median 14 s |
-| `deploy to staging` | a push to the default branch whose two checks passed | 36 to 118 s (9 runs), median 78 s |
+| One push | Job time | Billed-equivalent |
+|----------|----------|-------------------|
+| To the default branch (`architecture`, `test`, `deploy to staging`) | 82 to 141 s, median 107 s (10 runs) | 4 min |
+| To a pull request's branch, before this change (a push run and a pull request run) | 40 to 59 s, median 49 s (7 commits) | 4 min |
+| To a pull request's branch, now (the pull request run alone) | expected 20 to 28 s; **not measured yet** | 2 min |
 
-- **A push to the default branch** that deploys costs **84 to 141 s** of job time, median
-  107 s (8 first-attempt runs), so about **1.4 to 2.4 runner-minutes**. Of that, the build and
-  push of the image takes 36 to 51 s, setting the image and writing the settings 17 to 56 s,
-  and the wait for `200` 0 or 1 s. A re-run of the deploy alone costs less: run
-  `38376530741`, attempt 3, took **36 s**, and its log says the image was "already built"
-  (its two checks, 8 and 12 s, ran in an earlier attempt).
-- **A push to any other branch** costs 19 to 32 s once `test` exists (9 runs): the two checks,
-  with `deploy to staging` reported as skipped, so no runner starts for it.
-- **Feature-branch work pays twice.** The workflow runs `on: push` and `on: pull_request`
-  with no filter ([`architecture.yml`](.github/workflows/architecture.yml) lines 3-5), so
-  every push to a branch with an open pull request runs the checks twice on the same commit:
-  19 to 32 s for the push run and 20 to 28 s for the pull request run, **40 to 59 s** for the
-  7 commits that have both. For example `c4d22f6`: 32 s, then 25 s. Merging then pays the
-  default-branch push, about 107 s, once more.
-- **The Promotion** costs about 2 min: run `38384524251` took `find staging's last green
-  deploy` 5 s and `promote to production` 115 s, 77 s of which was production's first wait for
-  `200`.
-
-How the pipeline keeps that cost down, and where it does not:
-
-- **One image per commit, built once.** The deploy builds the image of the pushed commit only
-  if `docker manifest inspect` finds no image tagged with that commit
-  ([`architecture.yml`](.github/workflows/architecture.yml) lines 72-90), so a re-run reuses
-  it. Only a push to the default branch builds an image: a feature branch's commits get none,
-  the commit that lands on the default branch gets one.
-- **The Promotion builds nothing** ([`promote.yml`](.github/workflows/promote.yml) lines 1-3).
-  It takes the tag of staging's last green deploy, so production only runs an image whose
-  deploy to staging passed.
-- **One deploy at a time.** `deploy to staging` and `promote to production` each have a
-  `concurrency` group with `cancel-in-progress: false`
-  (`architecture.yml` lines 38-41, `promote.yml` lines 65-68): a second deploy waits for the
-  first instead of cancelling it. GitHub keeps at most one waiting run per group, so a third
-  push in quick succession replaces the one waiting; that is documented GitHub behaviour, and
-  I have not seen it on this fork.
-- **The actions are pinned to exact versions**, not to a moving major tag:
-  `actions/checkout@v7.0.1` (`architecture.yml` lines 12, 22 and 46, `promote.yml` line 74),
-  `astral-sh/setup-uv@v10.2.0` (`architecture.yml` lines 13 and 23) and `azure/login@v3.1.0`
-  (`architecture.yml` line 94, `promote.yml` line 102), with `uv sync --locked` for the
-  dependencies. A run therefore does not change under a push that did not touch the workflow.
-  They are tags, not commit SHAs: a tag can be moved, and the SonarCloud quality gate on
-  [PR #11](https://github.com/ENISSAY39/OceENS_fork/pull/11) flags it, among other things.
-
-**Two things are not pinned, and I found no reason written down for either.**
-
-- **The Dockerfile's base images float.** [`Dockerfile`](Dockerfile) starts `FROM
-  python:3.12-slim` (line 1) and copies `ghcr.io/astral-sh/uv:0.9` (line 5): both are tags that
-  move with patch releases. The workflows are pinned to exact versions and the artefact they
-  build is not, which is an inconsistency I cannot explain. Building each commit once limits
-  the effect: an image already built is never rebuilt, so the drift shows in the next commit's
-  image.
-- **The runner floats too.** `runs-on: ubuntu-latest` was Ubuntu 24.04 in run `38384524251`
-  (13 October) and Ubuntu 26.04 in run `48762119693` (11 December), both green.
+`push` now runs on the default branch only
+([`architecture.yml`](.github/workflows/architecture.yml) line 4); every pull request still
+runs `architecture` and `test`. The base images are pinned by digest
+([`Dockerfile`](Dockerfile) lines 4 and 8). The run ids, the method, the reductions looked at
+and not made, what still floats, and the commands that will measure the "now" line are in
+**[docs/c2-cost-of-a-push.md](docs/c2-cost-of-a-push.md)**.
+<!-- END cost-of-one-push -->
 
 ---
 
