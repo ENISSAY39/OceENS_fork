@@ -29,7 +29,7 @@ jobs:
   deploy-staging:
     name: deploy to staging
     needs: [architecture, test]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/course-2026-fallback-clean-bench'
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -84,7 +84,7 @@ jobs:
             docker build \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-              -t "$image" .
+              --build-arg "OCEENS_REVISION=$GITHUB_SHA" -t "$image" .
             docker push "$image"
           fi
           echo "image=$image" >> "$GITHUB_OUTPUT"

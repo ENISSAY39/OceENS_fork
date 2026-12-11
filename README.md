@@ -860,66 +860,101 @@ keeps its image.
 - **The data is reset at every deploy and every restart.** The SQLite file lives on the
   container's own disk, so each start creates and seeds the database again
   ([What the first start does](#what-the-first-start-does)).
-- **The wait proves that an app answers, not which image answers.** App Service keeps the
-  previous container serving until the new one has started, so a `200` can come from the
-  previous image. This is the first gap of
+- **A `200` alone does not say which image answers.** App Service keeps the previous
+  container serving until the new one has started. The wait therefore also checks the
+  commit the app names, which closes the first gap of
   [What the pipeline does not catch](#what-the-pipeline-does-not-catch-c2f).
 
 ### What the pipeline does not catch (C2.f)
 
 A green run means that `architecture` and `test` passed, that the image was built and set on
-the app, and that `/dev/login` answered `200`. It does not mean the new revision is the one
-serving, that the summaries daemon works, or that the Promotion behaves on a failure. Five
-gaps, each with the test that would catch it. **None of these tests exists yet.**
+the app, and that the app answered `200` naming the deployed commit. Five gaps were listed
+here, each with what would reveal it. Two are closed by
+[#19](https://github.com/ENISSAY39/OceENS_fork/issues/19), one is closed for the app but
+not for the image, and two are still open. **None of the workflow changes below has run in
+CI yet:** the first push to the default branch after the merge is their first run.
 
-1. **The wait checks `/dev/login`, not the revision.** The wait step
-   ([`action.yml`](.github/actions/deploy-to-app-service/action.yml) lines 100-124) polls
-   until `/dev/login` answers `200`, and [Known limits](#known-limits) says why that is not
-   enough. The logs fit it: in all 9 staging deploys read, the wait ended 0 or 1 s after the
-   image was set, against 77 s for the one wait that really waited (production's first deploy,
-   run `38384524251`: `404`, `404`, no answer, then `200`). I did not prove that the previous
-   container answered. Nothing in the app serves its revision either: the image carries it as
-   a label ([`architecture.yml`](.github/workflows/architecture.yml) line 86), which the
-   running app does not expose.
-   **The test:** make the app serve the commit it was built from, and have the wait compare
-   it with `GITHUB_SHA`. A deploy whose served revision is still the previous commit's then
-   fails at the limit instead of passing.
+| # | Gap | What reveals it | Status |
+|---|-----|-----------------|--------|
+| 1 | The wait did not check the revision | The app names its commit; the wait compares it | **Closed**, not yet run in CI |
+| 2 | The summaries daemon is not exercised in CI | `tests/test_summaries_daemon.py` | **Closed for the app, open for the image** |
+| 3 | The Promotion's skip of a failed deploy has never run | A Promotion after a failed staging deploy | **Open** |
+| 4 | The deployed branch was hard-coded | Both workflows read the same setting | **Closed**, not yet run in CI |
+| 5 | The 700 s limit is not measured on this plan | Ten timed cold deploys | **Open** |
+
+1. **The wait did not check the revision. Closed.** The wait used to end on the first `200`
+   from `/dev/login`, and the previous container answers `200` too. The logs fit it: in all 9
+   staging deploys read, the wait ended 0 or 1 s after the image was set, against 77 s for
+   the one wait that really waited (production's first deploy, run `38384524251`: `404`,
+   `404`, no answer, then `200`). I did not prove that the previous container answered.
+   - **What changed.** Every response now carries an `X-Oceens-Revision` header
+     ([`main.py`](src/oceens/main.py) lines 66 and 205-214), read from `OCEENS_REVISION`,
+     `unknown` when unset. The image receives it as a build arg declared after every other
+     layer ([`Dockerfile`](Dockerfile) lines 44-45), and the staging deploy builds with
+     `--build-arg "OCEENS_REVISION=$GITHUB_SHA"`
+     ([`architecture.yml`](.github/workflows/architecture.yml) line 87). The wait
+     ([`action.yml`](.github/actions/deploy-to-app-service/action.yml) lines 109-135) now
+     ends only on a `200` whose header names the commit of the image it set, read from the
+     image's tag (line 116): `GITHUB_SHA` for staging, the commit of staging's last green run
+     for the Promotion, whose own `GITHUB_SHA` is whatever the default branch holds when it
+     is started. The previous container names the previous commit, so the wait keeps
+     polling, and fails at the limit if the new image never starts.
+   - **The tests.** [`tests/test_revision.py`](tests/test_revision.py): the header on
+     `/dev/login` and on a redirect, `unknown` without the build arg, and that the
+     Dockerfile, the workflow and the action still pass the same names along. The wait
+     script itself was run against a local uvicorn started with `OCEENS_REVISION=abc123`: it
+     passed on `abc123` and failed at a 20 s limit on `def456`, the app still answering `200`.
+   - **What it costs.** An image built before this change names no commit, so it can no longer
+     be promoted: its wait would fail at the limit. The first staging deploy after the merge
+     builds one that does.
 2. **The summaries daemon is not exercised in CI** ([`EPF-MDE/OceENS#135`](https://github.com/EPF-MDE/OceENS/issues/135)).
-   The image starts one process, and the daemon starts only because every deploy writes
-   `RUN_SUMMARIES_DAEMON=1` (`action.yml` line 70). The only test that touches the daemon,
-   [`tests/test_production_signals.py`](tests/test_production_signals.py), replaces its steps
-   with fakes and calls `process_summary` directly. #135 is this failure mode: run from the
-   image, no summary was written and nothing said so. Its fix was documentation and the
-   deploy's `RUN_SUMMARIES_DAEMON=1`; nothing checks that the daemon then runs.
-   **The test:** in CI, start the built image with `RUN_SUMMARIES_DAEMON=1` against a stub LLM,
-   insert one pending summary, and wait for it to reach `http_status = 200`. It fails if the
-   row stays at `0`.
-3. **The Promotion's skip of a failed deploy has never been observed**
+   **Closed for the app, open for the image.** The image starts one process, and the daemon
+   starts only because every deploy writes `RUN_SUMMARIES_DAEMON=1` (`action.yml` line 70).
+   #135 is this failure mode: run from the image, no summary was written and nothing said so.
+   - **What closes it for the app.**
+     [`tests/test_summaries_daemon.py`](tests/test_summaries_daemon.py) seeds a database in
+     its own folder, adds one pending summary whose prompt points at a local stub of an
+     OpenAI-compatible provider, then starts the app in its own process with
+     `RUN_SUMMARIES_DAEMON=1`. The summary must leave `http_status = 0` at `200`, with the
+     stub's text and token counts. It runs with `uv run pytest`, so in the `test` job. I watched
+     it fail: with `RUN_SUMMARIES_DAEMON=0` the row stays at `0` and the test fails after its
+     90 s wait. A second test reads that `action.yml` still writes `RUN_SUMMARIES_DAEMON=1`.
+   - **What stays open, accepted.** The test starts the app with `python -m uvicorn
+     oceens.main:app`, not the image's `oceens` command, and not from the built image. A
+     broken `CMD`, or an entry point missing from the image, would still pass. Closing it means
+     running the built image in CI against a stub provider; the image is only built in
+     `deploy to staging`, so that check would run after the merge, not before it. I accept
+     that gap for now, because the deploy's own wait now fails on an image that does not
+     start, which covers a broken `CMD`, though not a daemon that silently does not start.
+3. **The Promotion's skip of a failed deploy has never run. Open.**
    ([PR #13](https://github.com/ENISSAY39/OceENS_fork/pull/13): "has not been observed on this
-   fork"). That still holds: every `deploy to staging` job on the default branch has passed,
-   and the one `promote` run took the newest run at once, so the skip branch
+   fork"). Every `deploy to staging` job on the default branch has passed, and the one
+   `promote` run took the newest run at once, so the skip branch
    ([`promote.yml`](.github/workflows/promote.yml) lines 41-52) has never run.
-   **The test:** give the search a list of runs whose newest failed its deploy and an older
-   one passed, and check it logs the first as skipped and promotes the second. Then once for
-   real: make one deploy fail on purpose (emptying a staging Environment setting stops the job
-   before anything is built) and start the Promotion.
-4. **The branch name is hard-coded.** `deploy to staging` runs only when
-   `github.ref == 'refs/heads/course-2026-fallback-clean-bench'`
-   ([`architecture.yml`](.github/workflows/architecture.yml) line 32), while the Promotion
-   reads `github.event.repository.default_branch` (`promote.yml` line 37).
-   [PR #14](https://github.com/ENISSAY39/OceENS_fork/pull/14) accepts that trade-off. Change
-   the default branch and staging stops being deployed with a green run, and the Promotion
-   fails for lack of a passed deploy on the new branch.
-   **The test:** a job that compares the branch named on that line with the repository's
-   default branch (`gh repo view --json defaultBranchRef`) and fails the day they differ.
-5. **The 700 s limit has not been measured on this plan.** The limit
-   (`action.yml` lines 100-102 and 109) is the one upstream measured on its own plan
-   (`EPF-MDE/OceENS#169`), and the comment says it is not measured on this one. Here the
-   longest wait seen is 77 s, so 700 s is about nine times the only slow wait there is.
-   **The test:** measure it. Deploy to a cold app ten times (a restart, or a fresh app),
-   record the time until the new revision answers (which needs gap 1 closed to mean anything),
-   and set the limit from the worst case with a margin. Prove the failing path once too: an
-   image that never starts must fail the job at the limit, not hang.
+   **What would reveal it:** give the search a list of runs whose newest failed its deploy
+   and an older one passed, and check it logs the first as skipped and promotes the second.
+   Then once for real: make one deploy fail on purpose (emptying a staging Environment
+   setting stops the job before anything is built) and start the Promotion.
+   **TODO:** neither is done.
+4. **The deployed branch was hard-coded. Closed.** `deploy to staging` ran only on
+   `refs/heads/course-2026-fallback-clean-bench`
+   ([PR #14](https://github.com/ENISSAY39/OceENS_fork/pull/14)), while the Promotion reads
+   `github.event.repository.default_branch` (`promote.yml` line 37). Changing the default
+   branch would have stopped staging deploys silently and left the Promotion reading runs
+   that no longer deploy. `deploy to staging` now reads the same setting, as
+   `format('refs/heads/{0}', github.event.repository.default_branch)`
+   ([`architecture.yml`](.github/workflows/architecture.yml) line 32), which is what the
+   comment above the job and [How the fork is deployed](#how-the-fork-is-deployed) already
+   said. The repository's default-branch setting is now the one place; changing it moves
+   staging and the Promotion together.
+5. **The 700 s limit is not measured on this plan. Open.** The limit (`action.yml` lines
+   106-108 and 117) is the one upstream measured on its own plan (`EPF-MDE/OceENS#169`). Here
+   the longest wait seen is 77 s, so 700 s is about nine times the only slow wait there is.
+   **What would reveal it:** deploy to a cold app ten times (a restart, or a fresh app),
+   record the time until the new revision answers (which gap 1 now makes meaningful), and set
+   the limit from the worst case with a margin. Prove the failing path once too: an image
+   that never starts must fail the job at the limit, not hang.
+   **TODO:** not measured.
 
 <!-- BEGIN cost-of-one-push (C2.g, #20): edit the figures in docs/c2-cost-of-a-push.md, not here -->
 ### Cost of one push (C2.g)
