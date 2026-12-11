@@ -931,13 +931,13 @@ billed-equivalent is what a private repository would pay, each job rounded up to
 |----------|----------|-------------------|
 | To the default branch (`architecture`, `test`, `deploy to staging`) | 82 to 141 s, median 107 s (10 runs) | 4 min |
 | To a pull request's branch, before this change (a push run and a pull request run) | 40 to 59 s, median 49 s (7 commits) | 4 min |
-| To a pull request's branch, now (the pull request run alone) | expected 20 to 28 s; **not measured yet** | 2 min |
+| To a pull request's branch, now (the pull request run alone) | 30 s, measured on run `48809176923` (no `push` run started) | 2 min |
 
 `push` now runs on the default branch only
 ([`architecture.yml`](.github/workflows/architecture.yml) line 4); every pull request still
 runs `architecture` and `test`. The base images are pinned by digest
 ([`Dockerfile`](Dockerfile) lines 4 and 8). The run ids, the method, the reductions looked at
-and not made, what still floats, and the commands that will measure the "now" line are in
+and not made, what still floats, and the commands that measured the "now" line are in
 **[docs/c2-cost-of-a-push.md](docs/c2-cost-of-a-push.md)**.
 <!-- END cost-of-one-push -->
 

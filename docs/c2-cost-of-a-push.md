@@ -96,20 +96,28 @@ A commit pushed to a pull request's branch is now checked once, by its `pull_req
 |-------------------------------------------------|------|----------|-------------------|
 | Before (measured, 7 commits above) | 2 | 40 to 59 s, median 49 s | 4 min |
 | After (expected: the pull request runs above, alone) | 1 | 20 to 28 s, median 23 s | 2 min |
-| After (measured) | TODO | TODO | TODO |
+| After (measured, run `48809176923`, commit `568c8fe`) | 1 | 30 s (`architecture` 10 s + `test` 20 s) | 2 min (1 + 1) |
 
 The "expected" line is not a measurement of the new workflow: it is the pull request half of
 the runs measured above, on the assumption that removing the push run changes nothing in the
-other one. **TODO(measure after): no run of the new workflow exists yet.** It cannot run until
-this branch is pushed. Once it is, the branch itself is the first measurement: pushing it
-must start **no** run, opening its pull request one `pull_request` run, and each later push one
-more `pull_request` run and no `push` run:
+other one. The "measured" line is the first run of the new workflow: this branch,
+`feat/20-cost-of-a-push`, has exactly one `architecture` run, `48809176923`, of event
+`pull_request` on commit `568c8fe`, and **no run of event `push`**: pushing the branch started
+none. Its jobs, `gh api` read on 11 December 2026: `architecture` 10 s, `test` 20 s,
+`deploy to staging` skipped (0 s). The two jobs ran in parallel; their sum, 30 s, is the
+"job time" as counted everywhere above, and each bills 1 minute, so 2 billed-equivalent
+minutes (the `timing` endpoint still returns `total_ms: 0`, the fork being public). That is
+2 minutes where the same commit cost 4 before: the push run is gone. The 30 s is a little
+over the expected 20 to 28 s: the `test` job took 20 s, inside the 9 to 26 s seen before, and
+the pull request half of the earlier commits is a different set of commits. One run is one
+sample. The next commits pushed to this branch will add more `pull_request` runs, and still
+no `push` run:
 
 ```bash
 # Expect only "pull_request" events for the branch's commits, never "push"
 gh run list -R ENISSAY39/OceENS_fork -w architecture -b feat/20-cost-of-a-push \
   --json databaseId,event,headSha,conclusion
-# Then, for each run id listed, the job times to put in the "After (measured)" line
+# Then, for each run id listed, the job times
 gh api "repos/ENISSAY39/OceENS_fork/actions/runs/<run>/jobs" \
   --jq '.jobs[] | "\(.name) \(.started_at) \(.completed_at) \(.conclusion)"'
 ```
