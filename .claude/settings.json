@@ -3,5 +3,20 @@
         "allow": [
             "ClaudeInChromeDomain(https://cws-workspace-production.azurewebsites.net/)"
         ]
+    },
+    "hooks": {
+        "PreToolUse": [
+            {
+                "matcher": "Agent|Task",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/require-worktree.py\"",
+                        "timeout": 10,
+                        "statusMessage": "Checking the sub-agent is isolated in a worktree"
+                    }
+                ]
+            }
+        ]
     }
 }
