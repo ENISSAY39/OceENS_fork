@@ -569,7 +569,8 @@ secret is missing.
 
 What was read from the code and the pull requests, and what is left to do with it, is in
 [docs/error-ledger.md](docs/error-ledger.md): the ranking query, two defects left for later,
-a fix still to be proved after a deploy, and the signals that misled.
+a fix still to be proved after a deploy, and the
+[signals that were missing or misled](docs/error-ledger.md#signals-that-were-missing-or-misled).
 
 ---
 
