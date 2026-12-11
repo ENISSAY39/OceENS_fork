@@ -51,12 +51,18 @@ database, or that mean goes above 24.2 s.**
 
 ## What the user sees when it breaks
 
-**Today, nothing:** no page calls `progress()` yet. The three dashboards count their own
-survey's rows ([`routers/pages.py:361-372, 802-813, 980-991`](../../src/oceens/routers/pages.py#L361-L372))
-and the survey list shows "Génération des résumés en cours : 12/85 (0 erreur(s))"
-([`part_show_surveys.html:343`](../../src/oceens/templates/template_parts/part_show_surveys.html#L343)),
-so a broken estimate is invisible because no estimate is shown. What follows is what the
-user will see once the dashboards show `estimated_seconds_left` (ENISSAY39/OceENS_fork#27).
+**Today, a wrong number, not nothing:** the three dashboards call `progress()` since #33.
+`summaries_progress` wraps it ([`routers/pages.py:21-28`](../../src/oceens/routers/pages.py#L21-L28))
+and `program_manager_dashboard`, `facilitator_dashboard` and `admin_dashboard` call it
+([lines 371, 800, 967](../../src/oceens/routers/pages.py#L371)). The survey list shows
+"Résumés : 12/85 · il reste environ 26 min · 1 en échec"
+([`part_show_surveys.html:243-249`](../../src/oceens/templates/template_parts/part_show_surveys.html#L243-L249)),
+and the same figures in the title of the generation icon
+([lines 354-363](../../src/oceens/templates/template_parts/part_show_surveys.html#L354-L363)).
+A broken estimate is therefore visible only as a figure that looks right and is not. The
+test is [`tests/test_dashboards_summary_progress.py:88-106`](../../tests/test_dashboards_summary_progress.py#L88-L106).
+What follows is what the user sees, now that the dashboards show `estimated_seconds_left`
+(ENISSAY39/OceENS_fork#27, merged in #33).
 
 The estimate is a count × 22 s, not a clock: it only drops by 22 s each time a job leaves
 the queue.
@@ -64,8 +70,8 @@ the queue.
 | What breaks | What the user sees | Measured or not |
 |---|---|---|
 | The mean job is *m* s, above 24.2 s | An estimate that drops more slowly than the clock, short by a factor *m*/22. At the slowest measured job (58.3 s) that is ×2.65; at the 120 s cap it is ×5.45: "about 31 min" for 85 jobs, when the survey can take up to 2 h 50. The estimate never reaches zero while the survey has jobs pending ([`_progress.py:48-55`](../../src/oceens/summary_progress/_progress.py#L48-L55)); it is only too low all the way. | Factors computed from measured durations; no run was observed with a mean above 22 s. |
-| No daemon (it crashed, or was never started) | An estimate that never moves, and a survey that never finishes. Nothing in `main.py` restarts the daemon once its process is gone ([`main.py:63-80, 139-151`](../../src/oceens/main.py#L63-L80): it is started once, and only stopped), and upstream issue 157 (tracked on the fork as ENISSAY39/OceENS_fork#22) describes a way it dies. | The crash is described upstream, not measured here. |
-| A second daemon on the same database (for example `RUN_SUMMARIES_DAEMON=1` where `launch.sh` already starts one; `main.py:66-68` says `launch.sh` does it in production) | Both daemons pick the same row, since nothing claims it. **Hypothesis, not measured:** on Ollama EPF the two calls wait for the same GPU, so each job takes up to twice as long and the estimate is up to 2× too short; on a cloud provider the estimate stays about right but every job is paid twice, and `input_tokens` / `output_tokens` record only the last call. | Not measured. |
+| No daemon (it crashed, or was never started) | An estimate that never moves, and a survey that never finishes. Nothing in `main.py` restarts the daemon once its process is gone ([`main.py:69-86, 145-157`](../../src/oceens/main.py#L69-L86): it is started once, in `lifespan`, and only stopped), and upstream issue 157 (tracked on the fork as ENISSAY39/OceENS_fork#22) describes a way it dies. | The crash is described upstream, not measured here. |
+| A second daemon on the same database (for example `RUN_SUMMARIES_DAEMON=1` where `launch.sh` already starts one; `main.py:72-74` says `launch.sh` does it in production) | Both daemons pick the same row, since nothing claims it. **Hypothesis, not measured:** on Ollama EPF the two calls wait for the same GPU, so each job takes up to twice as long and the estimate is up to 2× too short; on a cloud provider the estimate stays about right but every job is paid twice, and `input_tokens` / `output_tokens` record only the last call. | Not measured. |
 
 Two failures leave the estimate **too long**, on the safe side, and are not breaks: an
 outage, where jobs fail in 0.1 to 0.2 s each
@@ -130,4 +136,6 @@ summaries come later than announced.
 - **The 20 s median.** Rejected: the estimate is a sum of durations, so the mean is the one
   to multiply by ([`_progress.py:7-9`](../../src/oceens/summary_progress/_progress.py#L7-L9)).
 
-Line numbers were read on `feat/28-adr-summary-estimate`, from `f2b04b7`, and may move.
+Line numbers were read on `feat/28-adr-summary-estimate`, from `f2b04b7`, and re-read at
+`d89e57b` (after #33): those into `routers/pages.py`, `part_show_surveys.html` and `main.py`
+moved and were updated; the others were checked and still hold. They may move again.

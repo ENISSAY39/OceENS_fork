@@ -216,10 +216,15 @@ Put each digest after its tag in the `Dockerfile` (lines 4 and 8), commit, and t
 to the default branch builds and deploys on the new base. Take the index digest (the first
 `Digest:` line, media type `…image.index…`), not one platform's manifest.
 
-**TODO(measure after): no image has been built from the pinned `Dockerfile` yet** (no Docker
-daemon on the machine that wrote this, and nothing is pushed). After the merge, check that the
-deploy resolved the pinned digests:
+**Measured after the merge.** Run `48810976786` (push of `d89e57b` to the default branch;
+`test`, `architecture` and `deploy to staging` all green) built the image from the pinned
+`Dockerfile`, and BuildKit resolved exactly the pinned digests. Read on 11 December 2026:
 
 ```bash
-gh run view <run> -R ENISSAY39/OceENS_fork --log | grep -o 'resolve [^ ]*@sha256:[0-9a-f]*' | sort -u
+gh run view 48810976786 -R ENISSAY39/OceENS_fork --log | grep -o 'resolve [^ ]*@sha256:[0-9a-f]*' | sort -u
+```
+
+```
+resolve docker.io/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+resolve ghcr.io/astral-sh/uv:0.9@sha256:538e0b39736e7feae937a65983e49d2ab75e1559d35041f9878b7b7e51de91e4
 ```
