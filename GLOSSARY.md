@@ -42,3 +42,16 @@ users either combine `admin` with a business role or hold no role at all. They a
 the demo dataset, so they are seeded on an empty database only: a scoped role is a real
 permission over a real program, not something to grant to a database already in service.
 _Avoid_: test user, fake user (they are demo data, not fixtures)
+
+### Summaries
+
+**Summaries queue**:
+Every summary still waiting to be generated, from every survey, in one shared line; each
+entry is a job. No survey's jobs are promised to come before another's.
+_Avoid_: backlog, a survey's queue (there is only one queue)
+
+**Estimated time left**:
+How long a survey's progress announces before none of its summaries is still waiting,
+counted over the whole summaries queue, not over that survey's own jobs. It is an
+announcement, not a deadline: it says nothing about which summaries failed.
+_Avoid_: ETA, deadline, remaining time
