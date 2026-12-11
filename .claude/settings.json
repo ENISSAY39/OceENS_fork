@@ -1,0 +1,7 @@
+{
+    "permissions": {
+        "allow": [
+            "ClaudeInChromeDomain(https://cws-workspace-production.azurewebsites.net/)"
+        ]
+    }
+}
