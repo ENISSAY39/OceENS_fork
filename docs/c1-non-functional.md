@@ -10,7 +10,9 @@ sources, the seam, the test, the limits). The criteria's own wording is the cour
 not copied here.
 
 Every line number was read on `course-2026-fallback-clean-bench` at commit `34f0e74`, and
-may move with later commits.
+may move with later commits, except those into `routers/pages.py`,
+`part_show_surveys.html` and `tests/test_dashboards_summary_progress.py` in C1.c, which were
+re-read at `d89e57b` (after #33).
 
 | Where the evidence lives | What it is |
 |--------------------------|------------|
@@ -37,7 +39,7 @@ may move with later commits.
   which is beyond the requirement.
 - Line 7 sets the rule the whole page follows: no owners' answers this year, so every number
   is either a written assumption or a measure, and says which.
-- What the user sees today, and what the Spec wants them to see, is at
+- What the user saw before #33, and what the Spec wants them to see, is at
   [`spec-summary-progress.md`](../issue-107-measurements/spec-summary-progress.md) lines 5-9
   (a bare "12/85", failures invisible) and line 13 ("12/85, about 26 min left, 1 failed").
 
@@ -100,22 +102,34 @@ The seam is **the summaries queue and its one daemon**, and the module that answ
 - **What it promises** is written in the Spec, "Implementation Decisions",
   [lines 36-74](../issue-107-measurements/spec-summary-progress.md).
 
-**Not done yet: nothing calls it.** The module exists and is tested, but no page uses it, so
-the user still sees no estimated time.
+**Done since #33: the three dashboards call it.** The module is tested and a page uses it,
+so the user sees an estimated time and the failures instead of a bare "12/85".
 
-- The three dashboards still count their own survey's rows with their own `group_by`:
-  [`routers/pages.py`](../src/oceens/routers/pages.py) lines 361-369
-  (`program_manager_dashboard`), 802-810 (`facilitator_dashboard`) and 980-988
-  (`admin_dashboard`).
-- The template still decides alone what "finished" means:
+- [`routers/pages.py`](../src/oceens/routers/pages.py) imports `progress` (line 15) and wraps
+  it in `summaries_progress(session, surveys)` (lines 21-28), which returns one
+  `SurveyProgress` per displayed survey. `program_manager_dashboard` (line 371),
+  `facilitator_dashboard` (line 800) and `admin_dashboard` (line 967) each call it and pass
+  the result to the template as `summaries` (lines 391, 820 and 988). None of them counts
+  `summaries` rows with its own `group_by` any more.
+- The template no longer decides alone what "finished" means:
   [`part_show_surveys.html`](../src/oceens/templates/template_parts/part_show_surveys.html)
-  lines 335-343 compare `summaries_count` with `summaries_done + summaries_error`.
-- The only importer of `oceens.summary_progress` is the test. PR #11 says so itself: "The
-  dashboards and the template do not call it yet."
-  ([PR #11](https://github.com/ENISSAY39/OceENS_fork/pull/11), first slice of the Spec.)
+  reads `survey_progress.finished`, `.done`, `.total`, `.errors` and
+  `.estimated_seconds_left` from `summaries` (lines 243-249 for the row, 354-363 for the
+  icon, 382 for the cost button) and turns the seconds into "il reste environ 26 min"
+  with the `time_left` macro (lines 10-19).
+- The test is
+  [`tests/test_dashboards_summary_progress.py`](../tests/test_dashboards_summary_progress.py)
+  (lines 88-106): it signs in as a programme manager, a facilitator and an admin, opens
+  `/dashboard/program-manager`, `/dashboard/facilitator` and `/dashboard/admin` on a survey
+  with 12 done, 1 failed and 72 pending jobs, and asserts the page contains "12/85",
+  "environ 26 min" and "1 en échec". The numbers are the Spec's example.
+- The importers of `oceens.summary_progress` are now `routers/pages.py`, this test and
+  `tests/test_summary_progress.py`. Merged in
+  [PR #33](https://github.com/ENISSAY39/OceENS_fork/pull/33) (issue #27); the
+  "do not call it yet" quoted from PR #11 was true of the first slice only.
 
-Until the dashboards call it, the Design Document's seam exists as a module and a test, not
-as something a programme manager can see.
+What is still not shown: the estimate is the Spec's, a count of the whole queue times 22 s.
+It is not checked against a real clock on a deployed survey (see C1.e).
 
 ## C1.d — The test that checks the number
 

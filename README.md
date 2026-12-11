@@ -870,15 +870,20 @@ A green run means that `architecture` and `test` passed, that the image was buil
 the app, and that the app answered `200` naming the deployed commit. Five gaps were listed
 here, each with what would reveal it. Two are closed by
 [#19](https://github.com/ENISSAY39/OceENS_fork/issues/19), one is closed for the app but
-not for the image, and two are still open. **None of the workflow changes below has run in
-CI yet:** the first push to the default branch after the merge is their first run.
+not for the image, and two are still open. The first push to the default branch after the
+merge, run [`48810976786`](https://github.com/ENISSAY39/OceENS_fork/actions/runs/48810976786)
+(commit `d89e57b`; `test`, `architecture` and `deploy to staging` all green), is the first
+run of the staging side of gaps 1 and 4: the wait on the revision and the `deploy to
+staging` condition that reads the default branch. **The Promotion half of both has not run
+in CI:** `promote.yml` was last run on 13 October 2026 (run `38384524251`), before these
+changes, and has not run since.
 
 | # | Gap | What reveals it | Status |
 |---|-----|-----------------|--------|
-| 1 | The wait did not check the revision | The app names its commit; the wait compares it | **Closed**, not yet run in CI |
+| 1 | The wait did not check the revision | The app names its commit; the wait compares it | **Closed**; run in CI for staging (`48810976786`), not for the Promotion |
 | 2 | The summaries daemon is not exercised in CI | `tests/test_summaries_daemon.py` | **Closed for the app, open for the image** |
 | 3 | The Promotion's skip of a failed deploy has never run | A Promotion after a failed staging deploy | **Open** |
-| 4 | The deployed branch was hard-coded | Both workflows read the same setting | **Closed**, not yet run in CI |
+| 4 | The deployed branch was hard-coded | Both workflows read the same setting | **Closed for the job's condition**, run in CI for staging (`48810976786`); the push trigger still names the branch; Promotion half not run |
 | 5 | The 700 s limit is not measured on this plan | Ten timed cold deploys | **Open** |
 
 1. **The wait did not check the revision. Closed.** The wait used to end on the first `200`
@@ -906,6 +911,23 @@ CI yet:** the first push to the default branch after the merge is their first ru
    - **What it costs.** An image built before this change names no commit, so it can no longer
      be promoted: its wait would fail at the limit. The first staging deploy after the merge
      builds one that does.
+   - **What the first run showed** (staging only; log of run `48810976786`, read on
+     11 December 2026). The step set the app to `ghcr.io/enissay39/oceens_fork:d89e57b…`,
+     then `/dev/login` answered `200` with no `X-Oceens-Revision` header seven times, at 1, 16,
+     32, 47, 63, 78 and 94 s, and the wait kept polling (`waiting for 200 from d89e57b…`).
+     At 109 s it logged `answers 200 from commit d89e57b…, 109 s after the image was set` and
+     the job went green. The previous wait would have ended at the first of those `200`s: the
+     last deploy before this change, run `48810712641` (commit `5b23aea`), logged
+     `answers 200, 0 s after the image was set`. So the wait now waits for the new image
+     where the old one stopped at once. The image was built in this run (the log has no
+     `already built` line) with `--build-arg "OCEENS_REVISION=$GITHUB_SHA"`, and the app
+     served that commit.
+     What the log does not prove: that the headerless `200`s came from the previous container
+     (the log does not name it; the previous image predates the header, which is the only
+     explanation I have); the failing path, a wait that reaches the 700 s limit; and the
+     Promotion's wait, which reads the revision from the image tag of staging's last green
+     run and has not run since this change. **TODO:** run the Promotion once, and read in
+     its log that it waits on the commit it promotes.
 2. **The summaries daemon is not exercised in CI** ([`EPF-MDE/OceENS#135`](https://github.com/EPF-MDE/OceENS/issues/135)).
    **Closed for the app, open for the image.** The image starts one process, and the daemon
    starts only because every deploy writes `RUN_SUMMARIES_DAEMON=1` (`action.yml` line 70).
@@ -944,11 +966,30 @@ CI yet:** the first push to the default branch after the merge is their first ru
    `format('refs/heads/{0}', github.event.repository.default_branch)`
    ([`architecture.yml`](.github/workflows/architecture.yml) line 32), which is what the
    comment above the job and [How the fork is deployed](#how-the-fork-is-deployed) already
-   said. The repository's default-branch setting is now the one place; changing it moves
-   staging and the Promotion together.
+   said.
+   - **What run `48810976786` proves.** It was a push to `course-2026-fallback-clean-bench`,
+     which `gh api repos/ENISSAY39/OceENS_fork --jq .default_branch` returns today, and
+     `deploy to staging` ran: the new condition is true when the pushed branch is the
+     default branch. That is the only case exercised. No run has pushed to a branch that
+     is not the default, and no run followed a change of the default branch, so that the
+     setting moves staging is read from the workflow, not seen.
+   - **It is not yet the one place.** The push trigger, `push: { branches:
+     [course-2026-fallback-clean-bench] }` ([`architecture.yml`](.github/workflows/architecture.yml)
+     line 4, from [#20](https://github.com/ENISSAY39/OceENS_fork/issues/20)), is still a literal
+     branch name, and a trigger filter cannot read the setting. If the default branch changed,
+     the `if` on line 32 would follow it but no push to the new branch would start the
+     workflow, which is the silent stop this gap was about. Changing the default branch
+     therefore takes the setting and line 4. **TODO:** read the branch from one place, or
+     accept the two edits and say so in the checklist for changing the default branch.
+   - **The Promotion half.** `promote.yml` already read the setting (line 37) before this
+     change and was not edited by it; what has not run is the Promotion against runs
+     produced by the new staging condition. **TODO:** the same Promotion run as for gap 1.
 5. **The 700 s limit is not measured on this plan. Open.** The limit (`action.yml` lines
    106-108 and 117) is the one upstream measured on its own plan (`EPF-MDE/OceENS#169`). Here
-   the longest wait seen is 77 s, so 700 s is about nine times the only slow wait there is.
+   the longest wait seen is 109 s, the first wait on the revision (run `48810976786`, gap 1
+   above); the one before it was 77 s, production's first deploy. So 700 s is about six
+   times the slowest of two slow waits. One sample is not a measure, and it was not a cold
+   start on purpose.
    **What would reveal it:** deploy to a cold app ten times (a restart, or a fresh app),
    record the time until the new revision answers (which gap 1 now makes meaningful), and set
    the limit from the worst case with a margin. Prove the failing path once too: an image
