@@ -1079,10 +1079,12 @@ and `test` (line 19), are required before anything is merged into the default br
   ([`architecture.yml`](.github/workflows/architecture.yml) line 31), and the Promotion only
   takes a run whose deploy to staging passed. So a red commit is stopped twice: the ruleset
   keeps it out of the default branch, and the pipeline would not deploy it anyway.
-- **Screenshots (to be added).** The rulesets page is only visible to the owner, so two
-  screenshots go in [`docs/evidence/`](docs/evidence/README.md):
-  `c2c-ruleset.png` (the ruleset page, to be added) and `c2c-pr12-blocked.png` (the merge box
-  of PR #12, to be added).
+- **Screenshots.** The rulesets page is only visible to the owner, so two screenshots are in
+  [`docs/evidence/`](docs/evidence/README.md):
+  [`c2c-ruleset.png`](docs/evidence/c2c-ruleset.png) (the rulesets list, with
+  `required-checks` active) and [`c2c-pr12-blocked.png`](docs/evidence/c2c-pr12-blocked.png)
+  (the merge box of PR #12: `test` red, all four checks marked Required, the merge button
+  disabled).
 
 ---
 
