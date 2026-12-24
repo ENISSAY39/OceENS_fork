@@ -22,18 +22,137 @@ PostHog, and none is invented.
 ## Ranking query
 
 Errors are ranked by **users reached first, then by rate**: an error that reached ten
-people comes before one that fired a thousand times for one. The rate of an error is its count
-of exceptions divided by the time from `first_seen` to `last_seen` (the course's definition,
-step 7 of [`labs/lab3.md`](../labs/lab3.md)).
+people comes before one that fired a thousand times for one.
+
+The **rate** of an error is its exceptions divided by the requests on its route, over the
+same window: how often that route fails. This is the course's definition (C3 review, step
+"Rank by the users reached, then by the rate": "The rate of an error is its errors divided by
+the requests on its route"). The course counts requests from PostHog Logs, where one logger,
+`uvicorn.access`, writes one line per request; on the course's branch, commit `666e4cb`
+(`EPF-MDE/OceENS`, `course-2026-c3-review`) adds it to the loggers sent, at
+`src/oceens/production_signals.py` lines 37-42.
+
+Until [#24](https://github.com/ENISSAY39/OceENS_fork/issues/24)'s PR, this section divided the
+count by the time from `first_seen` to `last_seen`, as step 7 of
+[`labs/lab3.md`](../labs/lab3.md) says (lines 371-373). That measure says how often an error
+fires, not how often its route fails: with twice as many exports, twice as many errors look
+like a worse error, though the export fails just as often (the course's example: 40 failed
+out of 60 exports a day, then 80 out of 120, is two in three both weeks). The ledger follows
+the C3 review's definition. The two course texts disagree, and this file does not hide it.
+
+### Where the requests come from
+
+- **Sent since this PR.** The web server sends `uvicorn.access` to PostHog Logs
+  ([`main.py`](../src/oceens/main.py) lines 136-142). Under uvicorn, `uvicorn.access` does not
+  propagate to the root logger (uvicorn's `LOGGING_CONFIG`), so it gets the handler itself
+  ([`production_signals.py`](../src/oceens/core/production_signals.py) lines 104-109). Test:
+  `test_each_request_line_of_uvicorn_access_reaches_posthog_logs`
+  ([`tests/test_production_signals.py`](../tests/test_production_signals.py) line 290). It
+  fails without the change (`assert [] == [...]`: no access line arrives) and passes with it.
+- **What one line carries.** Its body, as uvicorn writes it after each response
+  (`uvicorn/protocols/http/h11_impl.py` lines 482-489, uvicorn 0.52.4):
+  `<client address> - "<METHOD> <path and query string> HTTP/<version>" <status>`, for
+  example `127.0.0.1:50000 - "GET /api/surveys/12/export HTTP/1.1" 500`. Its resource:
+  `service.name` = `oceens` and `deployment.environment` = the `POSTHOG_ENVIRONMENT` setting
+  (`production_signals.py` lines 83-89); the test checks both. Its attributes: only
+  `code.file.path`, `code.function.name` and `code.line.number` (read locally from
+  OpenTelemetry's `LoggingHandler`, opentelemetry-sdk 1.44.0).
+- **What it does not carry.** No user identity: uvicorn writes the line outside the request's
+  PostHog context, and the log handler does not read that context anyway. Requests can be
+  counted per route, not per user. No route template either: the path holds the real ids
+  and the query string.
+- **An IP address goes with it.** The image sets `FORWARDED_ALLOW_IPS="*"`
+  ([`Dockerfile`](../Dockerfile) line 41), so uvicorn reads the client address from
+  `X-Forwarded-For`: behind App Service, that is the user's IP address, now stored in PostHog
+  Logs. This PR does not filter it. TODO(decision): keep it, or drop it from the line before
+  it is sent.
+- **Cost.** One log line per request, from the web server only (the daemon serves no
+  request). PostHog Logs is free up to **10 GB a month**, then $0.25 per GB
+  ([posthog.com/pricing](https://posthog.com/pricing), "Free every month" table, Logs row,
+  read on 24 December 2026). One access line encodes to about 250 bytes of OTLP (measured
+  locally with opentelemetry-exporter-otlp-proto-common 1.44.0, a batch of 100 lines: 248.7
+  bytes each), so 10 GB is in the order of 40 million lines a month. That is an estimate:
+  PostHog's pricing page does not say how it measures the size of a line, and the fork's
+  number of requests a month has not been read.
+
+### Grouping by route
+
+A path holds ids (`/api/surveys/12/export`), so lines are grouped by **route**: drop the query
+string, then replace every all-digit segment with `{id}`. `GET /api/surveys/12/export?x=1`
+becomes `GET /api/surveys/{id}/export`. Every path parameter of the fork's routes is an integer
+id (`{survey_id}`, `{template_id}`, `{provider_id}`, `{prompt_id}`, `{user_id}`,
+`{section_id}`, `{question_id}`), so this gives back the route template.
+
+An exception does not carry its route: a `$exception` event has the user, `environment`, and
+`survey_id` for the daemon, not the path. The route of an error is read from its issue's stack:
+the handler in the top frame of the fork's code, and the decorator above it. For example
+`export_sondage_csv` is `GET /api/surveys/{survey_id}/export`
+([`routers/surveys.py`](../src/oceens/routers/surveys.py) lines 781-782). A daemon error has no
+route, so it has no rate by this definition: read its surveys reached instead (below).
+
+### The query, in two parts, over one window
+
+Both parts read the same window: the last 7 days.
+
+1. **Errors** (SQL insight on `events`, the course's query at `labs/lab3.md` line 275,
+   restricted to the window and ordered by users reached):
+
+   ```sql
+   SELECT properties.$exception_issue_id AS issue,
+          any(properties.$exception_types) AS types,
+          count() AS exceptions,
+          count(DISTINCT distinct_id) AS users,
+          count(DISTINCT properties.survey_id) AS surveys,
+          min(timestamp) AS first_seen,
+          max(timestamp) AS last_seen
+   FROM events
+   WHERE event = '$exception'
+     AND properties.environment = 'production'
+     AND timestamp > now() - INTERVAL 7 DAY
+   GROUP BY issue
+   ORDER BY users DESC, exceptions DESC
+   ```
+
+2. **Requests per route** (PostHog Logs, service `oceens`, environment `production`, same 7
+   days). A draft in SQL:
+
+   ```sql
+   SELECT concat(
+            extract(body, '"([A-Z]+) '), ' ',
+            replaceRegexpAll(extract(body, '"[A-Z]+ ([^ ?]+)'), '/[0-9]+', '/{id}')
+          ) AS route,
+          count() AS requests
+   FROM logs
+   WHERE service_name = 'oceens'
+     AND resource_attributes['deployment.environment'] = 'production'
+     AND body LIKE '%HTTP/%'
+     AND timestamp > now() - INTERVAL 7 DAY
+   GROUP BY route
+   ORDER BY requests DESC
+   ```
+
+   **Not checked.** PostHog's public docs, read on 24 December 2026, list no SQL table for
+   logs: [posthog.com/docs/sql](https://posthog.com/docs/sql) queries `events` and sends to the
+   app's SQL tab for the list of tables, and
+   [posthog.com/docs/logs](https://posthog.com/docs/logs) names the web app, MCP and an API as
+   the ways to query logs. The table `logs` and its columns `body`, `service_name`,
+   `resource_attributes` and `timestamp` above are therefore guesses to check in the SQL tab
+   before saving. If no such table exists, count the same lines in the Logs search, one route
+   at a time.
+3. **Rate**, per row of part 1: its exceptions divided by the requests of its route in part 2.
+   Rows are then read by users reached (surveys reached for `oceens-summaries`), then by rate.
 
 - Saved query: *Production errors by issue, with users reached* (the course's name for it).
   TODO(saved-query URL): paste the PostHog URL once the query is saved on production.
-- Columns to copy with every row: issue, users reached, count, `first_seen`, `last_seen`,
-  rate, `environment`.
+- **Not run yet.** Neither part has been run on production data, and they cannot be yet:
+  production runs commit `7291905` until the next Promotion, an image that sends neither
+  exceptions nor logs.
+- Columns to copy with every row: issue, route, users reached, surveys reached, exceptions,
+  requests on the route, rate, `first_seen`, `last_seen`, `environment`.
 
-| Date read | Issue | Users reached | Count | first_seen | last_seen | Rate | Environment | Status |
-|-----------|-------|--------------:|------:|------------|-----------|-----:|-------------|--------|
-| TODO | TODO: copy the saved query's rows, or write "no row" with the date | | | | | | | |
+| Date read | Issue | Route | Users reached | Surveys reached | Exceptions | Requests on route | Rate | first_seen | last_seen | Environment | Status |
+|-----------|-------|-------|--------------:|----------------:|-----------:|------------------:|-----:|------------|-----------|-------------|--------|
+| TODO | TODO: copy the saved query's rows, or write "no row" with the date | | | | | | | | | | |
 
 How to read the ranking here:
 
@@ -41,9 +160,12 @@ How to read the ranking here:
   ([`summaries_generator_daemon.py`](../src/oceens/summaries_generator_daemon.py) line 334), a
   single identity, so every daemon error reaches **one user** however many programme managers
   wait on it. Its errors rank low by users reached; read its `survey_id` property instead (line
-  348).
+  348). It serves no request, so its errors have no rate.
 - A request with no signed-in user has no email to report, so it reaches nobody by name
-  ([`main.py`](../src/oceens/main.py) line 178).
+  ([`main.py`](../src/oceens/main.py) lines 187-188).
+- Requests nobody made by hand count too: the deploy's wait polls `/dev/login`
+  ([`action.yml`](../.github/actions/deploy-to-app-service/action.yml) line 115). They add to
+  that route's requests only, and lower only its rate.
 
 ## Left for later
 

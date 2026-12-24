@@ -535,9 +535,10 @@ What the running application reports about itself to a PostHog project: its **er
 | The three settings, all or none | `read_settings()`, lines 42-55: `POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST`, `POSTHOG_ENVIRONMENT`. Some but not all: `ValueError: <NAME> missing`, and the service refuses to start. Documented in [`.env.example`](.env.example) lines 77-88. |
 | A context for what is sent | `context(identity, **tags)`, lines 135-152: an exception leaving it is sent with `identity` as the user and `tags` as properties, then raised unchanged. It does nothing when the signals are off. |
 | An exception the code catches | `report_caught_exception(exception)`, lines 155-162. A caught exception never leaves its context, so each `except` that answers for itself calls this before answering, and the answer does not change. 35 call sites. |
-| The web server, one identity per request | [`main.py`](src/oceens/main.py) lines 173-179: a middleware opens a context per request with the signed-in user's email (`identity=user and user.get("email")`). `start()` and `stop()` are at lines 132 and 155. |
+| The web server, one identity per request | [`main.py`](src/oceens/main.py) lines 182-189: a middleware opens a context per request with the signed-in user's email (`identity=user and user.get("email")`). `start()` and `stop()` are at lines 140 and 165. |
+| The logs sent, one line per request | `start()` puts the log handler on the root logger and on each named logger that does not propagate to it (lines 101-109). The web server names `uvicorn`, `uvicorn.error` and `uvicorn.access` ([`main.py`](src/oceens/main.py) lines 136-142). `uvicorn.access` writes one line per request (method, path, status, client address, no user), so the requests of each route can be counted beside its errors: the rate the [Error Ledger](docs/error-ledger.md#ranking-query) ranks by. Logs are free up to 10 GB a month ([posthog.com/pricing](https://posthog.com/pricing), read on 24 December 2026). |
 | The summaries daemon | [`summaries_generator_daemon.py`](src/oceens/summaries_generator_daemon.py): `start("oceens-summaries")` at line 322, `distinct_id` `oceens-summaries` at line 334 (its errors are counted in surveys, not users), and a `survey_id` tag around each summary at line 348. |
-| Tests | [`tests/test_production_signals.py`](tests/test_production_signals.py), against a local stub of PostHog's ingestion host: nothing starts when unset, a partial setting refuses to start, a route that raises answers the same 500 off or on, a caught exception is sent with the user's email and the same answer, the daemon's provider failures are sent as `oceens-summaries` with their `survey_id`. |
+| Tests | [`tests/test_production_signals.py`](tests/test_production_signals.py), against a local stub of PostHog's ingestion host: nothing starts when unset, a partial setting refuses to start, a route that raises answers the same 500 off or on, a caught exception is sent with the user's email and the same answer, the daemon's provider failures are sent as `oceens-summaries` with their `survey_id`, a request line of `uvicorn.access` reaches PostHog Logs with `deployment.environment`. |
 
 It reached the fork in two pull requests, both merged:
 
@@ -892,7 +893,7 @@ changes, and has not run since.
    the one wait that really waited (production's first deploy, run `38384524251`: `404`,
    `404`, no answer, then `200`). I did not prove that the previous container answered.
    - **What changed.** Every response now carries an `X-Oceens-Revision` header
-     ([`main.py`](src/oceens/main.py) lines 66 and 205-214), read from `OCEENS_REVISION`,
+     ([`main.py`](src/oceens/main.py) lines 66 and 209-218), read from `OCEENS_REVISION`,
      `unknown` when unset. The image receives it as a build arg declared after every other
      layer ([`Dockerfile`](Dockerfile) lines 44-45), and the staging deploy builds with
      `--build-arg "OCEENS_REVISION=$GITHUB_SHA"`
