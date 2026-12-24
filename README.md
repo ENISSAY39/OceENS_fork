@@ -559,10 +559,18 @@ secret is missing.
 
 **Not read yet.** No production signal has been read, and none is claimed here.
 
-- **Production predates the wiring.** The only Promotion, run `38384524251`, deployed commit
-  `7291905` on 13 October 2026, three days before PR #15 was merged. No Promotion has run
-  since, so production runs an image that cannot send anything: "no error in PostHog" means
-  "not wired" there, not "no error".
+- **Production runs the wiring since 24 December 2026, 18:56 UTC.** Until then it ran
+  `7291905`, from the first Promotion (run `38384524251`, 13 October 2026), three days before
+  PR #15 was merged: "no error in PostHog" meant "not wired" there. The second Promotion, run
+  [`51647503634`](https://github.com/ENISSAY39/OceENS_fork/actions/runs/51647503634),
+  deployed `e42183f` ([Promotion to production](#promotion-to-production)), and production
+  has answered `x-oceens-revision: e42183f…` since. Its settings hold
+  `POSTHOG_ENVIRONMENT` and `POSTHOG_PROJECT_TOKEN` (names read with `az webapp config
+  appsettings list`, values not printed). **TODO(production rows):** nothing has been read in
+  PostHog for `environment` `production` yet; read there first the provider test's
+  `HTTPError` of 18:59:15 and 19:00:02 UTC (see
+  [How the fork is deployed](#how-the-fork-is-deployed)) in Error tracking, and its
+  `Test fournisseur Ollama EPF : HTTP 503` line in Logs.
 - **Staging has received the wiring**, with every deploy of the default branch since PR #15
   (for example runs `38960317440` and `39010671386`). Exceptions provoked on staging on
   24 December 2026 were read in PostHog Error tracking, project Oceens-Fork: `StaleDataError`
@@ -861,6 +869,37 @@ gh secret set DEFAULT_PROVIDER_BASE_URL --env production --repo ENISSAY39/OceENS
 The next Promotion writes it to production's app; then test the "Ollama EPF" row in
 `/backend/providers` on production.
 
+**Written by run [`51647503634`](https://github.com/ENISSAY39/OceENS_fork/actions/runs/51647503634)**
+(24 December 2026). That run started from `248dd61` (PR #54), so its workflow and deploy
+action are PR #54's, while the image it deployed is `e42183f`'s; the two commits differ in no
+file under `src/`. Its log shows `DEFAULT_PROVIDER_BASE_URL: ***` in the Environment check
+(masked: it came from the secret), `default-provider-base-url: ***` passed to the action, and
+the action's empty-URL guard passed. Production's app now holds
+`DEFAULT_PROVIDER_BASE_URL=https://epf-mde-course-gateway.azurewebsites.net/oceens/<token>/v1`
+(read with `az webapp config appsettings list`, token not printed).
+
+**The test on production: HTTP 503, from the gateway. Open.** "Tester" on "Ollama EPF"
+answered "Le fournisseur a répondu HTTP 503 (voir les logs serveur)." twice. Production's
+container log (`/appsvctmp/volatile/logs/runtime/container.log`, read through Kudu; token
+replaced):
+
+```text
+2026-12-24T18:59:15.2900333Z WARNING:  Test fournisseur Ollama EPF : HTTP 503 : 503 Server Error: Service Unavailable for url: https://epf-mde-course-gateway.azurewebsites.net/oceens/<token>/v1/models
+2026-12-24T19:00:02.8271016Z WARNING:  Test fournisseur Ollama EPF : HTTP 503 : 503 Server Error: Service Unavailable for url: https://epf-mde-course-gateway.azurewebsites.net/oceens/<token>/v1/models
+```
+
+The 503 is the answer to the test's first step, `GET <base>/models`
+([`llm_client.py`](src/oceens/services/llm_client.py) lines 432-444), before any model name
+is sent or any generation is tried. Read from a laptop at 19:04 and 19:06 UTC, the gateway
+answered `503` to `GET <base>/models` with and without the `Authorization` header (the same
+2686-byte page), and to `GET /` on its root: App Service's own "503 Service Unavailable … The
+server is unable to handle your request right now" page, not a JSON error relayed from
+Mistral. So the gateway app was unavailable; the app named its status right. **TODO:** test
+the row again once the gateway answers. When it does, the generation ping relays the same
+`MISTRAL_API_KEY`, which Mistral answered with HTTP 402 "You need a subscription to access
+this API" on staging the same day (see the
+[Error Ledger](docs/error-ledger.md#2-serveur-injoignable-for-a-provider-that-had-answered-misleading)).
+
 ### Promotion to production
 
 Production is deployed only by the `promote` workflow, which is started by hand
@@ -884,6 +923,35 @@ Production is deployed only by the `promote` workflow, which is started by hand
 If no push run has a `deploy to staging` that passed, the Promotion fails and production
 keeps its image.
 
+**The Promotions so far** (both started by hand by the owner; times UTC):
+
+| Run | Date | Promoted | What its log shows |
+|-----|------|----------|--------------------|
+| [`38384524251`](https://github.com/ENISSAY39/OceENS_fork/actions/runs/38384524251) | 13 October 2026 | `7291905` | The newest run was green and taken at once (no "skipped" line); the wait ended on the first `200`, 77 s after the image was set, before the app named its commit. |
+| [`51647503634`](https://github.com/ENISSAY39/OceENS_fork/actions/runs/51647503634) | 24 December 2026, 18:52-18:56 | `e42183f` | The skip, the wait on the revision, and production's provider URL from its secret, below. |
+
+Run `51647503634`, started at 18:52 from `248dd61` while that commit's own staging deploy
+(run [`51647175286`](https://github.com/ENISSAY39/OceENS_fork/actions/runs/51647175286), job
+`deploy to staging` 18:50:35-18:57:11) was still running:
+
+```text
+18:52:12 Run 51647175286, commit 248dd61ddc57840cfd69804ceddd7231dd4f21ef: deploy to staging has no result, skipped
+18:52:13 Run https://github.com/ENISSAY39/OceENS_fork/actions/runs/51639633127, commit e42183f9e60976a36d274a5d82254ba7b77e7817: deploy to staging passed
+18:52:13 Promoting ghcr.io/enissay39/oceens_fork:e42183f9e60976a36d274a5d82254ba7b77e7817
+18:53:00 oceens-frok-yassine-production now runs ghcr.io/enissay39/oceens_fork:e42183f9e60976a36d274a5d82254ba7b77e7817
+18:53:02 2 s: https://oceens-frok-yassine-production.azurewebsites.net/dev/login answered 200 from commit unnamed, waiting for 200 from e42183f9e60976a36d274a5d82254ba7b77e7817
+         (12 more such lines, about every 16 s, the last at 193 s, 18:56:13)
+18:56:29 https://oceens-frok-yassine-production.azurewebsites.net/dev/login answers 200 from commit e42183f9e60976a36d274a5d82254ba7b77e7817, 209 s after the image was set
+```
+
+Run [`51639633127`](https://github.com/ENISSAY39/OceENS_fork/actions/runs/51639633127) is the
+push of PR #53's merge, `e42183f`, whose `deploy to staging` passed at 18:05:28. Read after
+the run, at 19:05 UTC: production answers `x-oceens-revision:
+e42183f9e60976a36d274a5d82254ba7b77e7817`, staging `248dd61…` (its deploy passed at 18:57:11,
+after the Promotion had read it). Production is one commit behind staging; that commit
+changes the workflows, the deploy action, `production.json`, a test and documents, and no
+file under `src/`.
+
 ### Known limits
 
 - **The data is reset at every deploy and every restart.** The SQLite file lives on the
@@ -900,20 +968,21 @@ A green run means that `architecture` and `test` passed, that the image was buil
 the app, and that the app answered `200` naming the deployed commit. Five gaps were listed
 here, each with what would reveal it. Two are closed by
 [#19](https://github.com/ENISSAY39/OceENS_fork/issues/19), one is closed for the app but
-not for the image, and two are still open. The first push to the default branch after the
+not for the image, one has run once in one of its two cases, and one is still open. The first push to the default branch after the
 merge, run [`48810976786`](https://github.com/ENISSAY39/OceENS_fork/actions/runs/48810976786)
 (commit `d89e57b`; `test`, `architecture` and `deploy to staging` all green), is the first
 run of the staging side of gaps 1 and 4: the wait on the revision and the `deploy to
-staging` condition that reads the default branch. **The Promotion half of both has not run
-in CI:** `promote.yml` was last run on 13 October 2026 (run `38384524251`), before these
-changes, and has not run since.
+staging` condition that reads the default branch. The Promotion half of both, and gap 3,
+ran in the second Promotion, run
+[`51647503634`](https://github.com/ENISSAY39/OceENS_fork/actions/runs/51647503634)
+(24 December 2026; log in [Promotion to production](#promotion-to-production)).
 
 | # | Gap | What reveals it | Status |
 |---|-----|-----------------|--------|
-| 1 | The wait did not check the revision | The app names its commit; the wait compares it | **Closed**; run in CI for staging (`48810976786`), not for the Promotion |
+| 1 | The wait did not check the revision | The app names its commit; the wait compares it | **Closed**; run in CI for staging (`48810976786`) and for the Promotion (`51647503634`) |
 | 2 | The summaries daemon is not exercised in CI | `tests/test_summaries_daemon.py` | **Closed for the app, open for the image** |
-| 3 | The Promotion's skip of a failed deploy has never run | A Promotion after a failed staging deploy | **Open** |
-| 4 | The deployed branch was hard-coded | Both workflows read the same setting | **Closed for the job's condition**, run in CI for staging (`48810976786`); the push trigger still names the branch; Promotion half not run |
+| 3 | The Promotion's skip of a failed deploy had never run | A Promotion while the newest staging deploy is not green | **Run once** (`51647503634`), for a deploy still running; a failed deploy takes the same branch, not seen |
+| 4 | The deployed branch was hard-coded | Both workflows read the same setting | **Closed for the job's condition**, run in CI for staging (`48810976786`) and for the Promotion (`51647503634`); the push trigger still names the branch |
 | 5 | The 700 s limit is not measured on this plan | Ten timed cold deploys | **Open** |
 
 1. **The wait did not check the revision. Closed.** The wait used to end on the first `200`
@@ -956,8 +1025,18 @@ changes, and has not run since.
      (the log does not name it; the previous image predates the header, which is the only
      explanation I have); the failing path, a wait that reaches the 700 s limit; and the
      Promotion's wait, which reads the revision from the image tag of staging's last green
-     run and has not run since this change. **TODO:** run the Promotion once, and read in
-     its log that it waits on the commit it promotes.
+     run and had not run since this change.
+   - **What the Promotion showed** (run `51647503634`, 24 December 2026, log read the same
+     day). The wait took its revision from the image tag, `e42183f…`, not from the run's own
+     commit, `248dd61…`. `/dev/login` answered `200` with no `X-Oceens-Revision` header 13
+     times, from 2 s to 193 s (`answered 200 from commit unnamed, waiting for 200 from
+     e42183f…`), then at 209 s `answers 200 from commit e42183f…`. The old wait would have
+     stopped at 2 s. This time the platform's own log names the previous container
+     (production's `docker.log`, downloaded with `az webapp log download`): the new container
+     was created at 18:53:32 and its site started at 18:56:18 (`Site started at 12/24/2026
+     18:56:18 (UTC)`), then at 18:56:39 the site `started at 12/08/2026 23:48:48` was stopped.
+     Every headerless `200` came before 18:56:18, while the container started on 8 December,
+     running `7291905` (an image without the header), was the only one serving.
 2. **The summaries daemon is not exercised in CI** ([`EPF-MDE/OceENS#135`](https://github.com/EPF-MDE/OceENS/issues/135)).
    **Closed for the app, open for the image.** The image starts one process, and the daemon
    starts only because every deploy writes `RUN_SUMMARIES_DAEMON=1` (`action.yml` line 83).
@@ -977,16 +1056,24 @@ changes, and has not run since.
      `deploy to staging`, so that check would run after the merge, not before it. I accept
      that gap for now, because the deploy's own wait now fails on an image that does not
      start, which covers a broken `CMD`, though not a daemon that silently does not start.
-3. **The Promotion's skip of a failed deploy has never run. Open.**
+3. **The Promotion's skip of a failed deploy had never run. Run once, for a deploy still running.**
    ([PR #13](https://github.com/ENISSAY39/OceENS_fork/pull/13): "has not been observed on this
-   fork"). Every `deploy to staging` job on the default branch has passed, and the one
-   `promote` run took the newest run at once, so the skip branch
-   ([`promote.yml`](.github/workflows/promote.yml) lines 41-52) has never run.
+   fork"). Until 24 December 2026, every `deploy to staging` job read on the default branch
+   had passed, and the first `promote` run took the newest run at once, so the skip branch
+   ([`promote.yml`](.github/workflows/promote.yml) lines 41-52) had never run.
    **What would reveal it:** give the search a list of runs whose newest failed its deploy
    and an older one passed, and check it logs the first as skipped and promotes the second.
    Then once for real: make one deploy fail on purpose (emptying a staging Environment
    setting stops the job before anything is built) and start the Promotion.
-   **TODO:** neither is done.
+   - **What run `51647503634` showed.** It started at 18:52 while the newest push run,
+     `51647175286` (commit `248dd61`), was still in `deploy to staging` (18:50:35-18:57:11). It
+     logged `Run 51647175286, commit 248dd61…: deploy to staging has no result, skipped`, then
+     took run `51639633127` (`e42183f`, `deploy to staging passed`) and promoted its image.
+     That is the case #21 asks for ("fails (or is still running)").
+   - **Not seen.** A failed deploy: its line would read `deploy to staging failure, skipped`,
+     from the same branch of the loop (any conclusion but `success`,
+     [`promote.yml`](.github/workflows/promote.yml) lines 44-51), but no run has shown it. The
+     list-of-runs check above is not written either. **TODO:** neither is done.
 4. **The deployed branch was hard-coded. Closed.** `deploy to staging` ran only on
    `refs/heads/course-2026-fallback-clean-bench`
    ([PR #14](https://github.com/ENISSAY39/OceENS_fork/pull/14)), while the Promotion reads
@@ -1012,8 +1099,10 @@ changes, and has not run since.
      therefore takes the setting and line 4. **TODO:** read the branch from one place, or
      accept the two edits and say so in the checklist for changing the default branch.
    - **The Promotion half.** `promote.yml` already read the setting (line 37) before this
-     change and was not edited by it; what has not run is the Promotion against runs
-     produced by the new staging condition. **TODO:** the same Promotion run as for gap 1.
+     change and was not edited by it; what had not run is the Promotion against runs
+     produced by the new staging condition. Run `51647503634` did: its search ran with
+     `DEPLOY_BRANCH: course-2026-fallback-clean-bench` and promoted the image of run
+     `51639633127`, whose `deploy to staging` ran under the new condition.
 5. **The 700 s limit is not measured on this plan. Open.** The limit (`action.yml` lines
    119-121 and 130) is the one upstream measured on its own plan (`EPF-MDE/OceENS#169`). Here
    the longest wait seen is 109 s, the first wait on the revision (run `48810976786`, gap 1
