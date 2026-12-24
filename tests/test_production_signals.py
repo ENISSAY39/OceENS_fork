@@ -3,7 +3,8 @@
 Les trois réglages POSTHOG_* vont ensemble : aucun, et PostHog reste éteint ;
 certains seulement, et le service refuse de démarrer. Allumés, ils envoient
 l'exception d'une requête au nom de l'utilisateur connecté, sans que la réponse
-change. Un faux hôte PostHog local reçoit ce qui est envoyé.
+change, et la ligne de chaque requête à PostHog Logs. Un faux hôte PostHog
+local reçoit ce qui est envoyé.
 """
 
 import gzip
@@ -17,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.responses import PlainTextResponse
 from fastapi.testclient import TestClient
+from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsServiceRequest
 from requests.exceptions import ConnectionError as RequestsConnectionError
 
 from oceens import summaries_generator_daemon as daemon
@@ -24,19 +26,23 @@ from oceens.core import auth, production_signals
 from oceens.core.database import create_db_and_tables
 from oceens.core.settings_store import DEFAULT_USD_TO_EUR, get_usd_to_eur
 from oceens.main import create_app
+from uvicorn.config import LOGGING_CONFIG
 
 EMAIL = "oceens.facilitator@epf.fr"
 
 
 class _PostHogStub(BaseHTTPRequestHandler):
-    """Garde les événements reçus, comme l'hôte d'ingestion de PostHog."""
+    """Garde les événements et les logs reçus, comme l'hôte d'ingestion de PostHog."""
 
     events = []
+    logs = []
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
-        # Les logs arrivent en OTLP (protobuf) sur /i/v1/logs : acceptés, ignorés.
-        if not self.path.startswith("/i/v1/logs"):
+        # Les logs arrivent en OTLP (protobuf) sur /i/v1/logs.
+        if self.path.startswith("/i/v1/logs"):
+            self.logs.append(ExportLogsServiceRequest.FromString(body))
+        else:
             if self.headers.get("Content-Encoding") == "gzip":
                 body = gzip.decompress(body)
             self.events.extend(json.loads(body).get("batch", []))
@@ -61,6 +67,7 @@ def settings_unset(monkeypatch):
 @pytest.fixture
 def posthog_host():
     _PostHogStub.events = []
+    _PostHogStub.logs = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), _PostHogStub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_port}"
@@ -264,3 +271,83 @@ def test_the_log_handler_goes_on_the_root_and_on_loggers_that_do_not_propagate(
     assert [has_handler(n) for n in ("", "uvicorn", "uvicorn.error")] == [True, True, False]
     production_signals.stop()
     assert [has_handler(n) for n in ("", "uvicorn", "uvicorn.error")] == [False, False, False]
+
+
+def logs_sent():
+    """Les lignes de log reçues par le faux hôte : (corps, ressource), file vidée."""
+    production_signals.stop()
+    return [
+        (
+            record.body.string_value,
+            {a.key: a.value.string_value for a in resource_logs.resource.attributes},
+        )
+        for request in _PostHogStub.logs
+        for resource_logs in request.resource_logs
+        for scope_logs in resource_logs.scope_logs
+        for record in scope_logs.log_records
+    ]
+
+
+def test_each_request_line_of_uvicorn_access_reaches_posthog_logs(
+    monkeypatch, posthog_host
+):
+    """Une ligne par requête : de quoi diviser les erreurs d'une route par ses requêtes.
+
+    Le lifespan démarre les signaux comme en production. Les loggers d'uvicorn
+    propagent comme sa configuration le règle : `uvicorn` et `uvicorn.access`
+    ne propagent pas vers la racine. L'adresse du client (son IP, derrière le
+    proxy d'Azure) n'est pas envoyée : `-` la remplace.
+    """
+    for name, config in LOGGING_CONFIG["loggers"].items():
+        monkeypatch.setattr(logging.getLogger(name), "propagate", config.get("propagate", True))
+    monkeypatch.delenv("RUN_SUMMARIES_DAEMON", raising=False)
+    monkeypatch.setenv("POSTHOG_PROJECT_TOKEN", "phc_test")
+    monkeypatch.setenv("POSTHOG_HOST", posthog_host)
+    monkeypatch.setenv("POSTHOG_ENVIRONMENT", "test")
+
+    with TestClient(create_app()):
+        # La ligne qu'uvicorn écrit après chaque réponse
+        # (uvicorn/protocols/http/h11_impl.py, mêmes arguments).
+        logging.getLogger("uvicorn.access").info(
+            '%s - "%s %s HTTP/%s" %d', "127.0.0.1:50000", "GET", "/api/surveys/12/export", "1.1", 500
+        )
+
+    access = [
+        (body, resource["service.name"], resource["deployment.environment"])
+        for body, resource in logs_sent()
+        if "HTTP/1.1" in body
+    ]
+    assert access == [('- - "GET /api/surveys/12/export HTTP/1.1" 500', "oceens", "test")]
+
+
+def test_the_other_handlers_of_uvicorn_access_still_get_the_client_address(
+    monkeypatch, posthog_host
+):
+    """Seule la ligne envoyée à PostHog perd l'adresse : celle des logs d'Azure la garde."""
+    for name, config in LOGGING_CONFIG["loggers"].items():
+        monkeypatch.setattr(logging.getLogger(name), "propagate", config.get("propagate", True))
+    monkeypatch.delenv("RUN_SUMMARIES_DAEMON", raising=False)
+    monkeypatch.setenv("POSTHOG_PROJECT_TOKEN", "phc_test")
+    monkeypatch.setenv("POSTHOG_HOST", posthog_host)
+    monkeypatch.setenv("POSTHOG_ENVIRONMENT", "test")
+    seen = []
+
+    class Keeps(logging.Handler):
+        def emit(self, record):
+            seen.append(record.getMessage())
+
+    access_logger = logging.getLogger("uvicorn.access")
+    with TestClient(create_app()):
+        # Après le handler de PostHog, comme celui de la sortie standard s'il
+        # passait après : une adresse effacée sur place lui manquerait.
+        keeps = Keeps()
+        access_logger.addHandler(keeps)
+        try:
+            access_logger.info(
+                '%s - "%s %s HTTP/%s" %d', "203.0.113.7:50000", "GET", "/", "1.1", 200
+            )
+        finally:
+            access_logger.removeHandler(keeps)
+
+    assert seen == ['203.0.113.7:50000 - "GET / HTTP/1.1" 200']
+    assert [body for body, _ in logs_sent() if "HTTP/1.1" in body] == ['- - "GET / HTTP/1.1" 200']

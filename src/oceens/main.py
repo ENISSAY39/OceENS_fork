@@ -133,9 +133,13 @@ async def lifespan(app: FastAPI):
     Après le `yield` (à l'arrêt) : arrêt du daemon, journalisation, puis
     envoi des derniers signaux.
     """
-    # Le handler des logs va sur la racine et sur `uvicorn`, qui ne propage
-    # pas : `uvicorn.error` y propage déjà.
-    production_signals.start("oceens", logger_names=("uvicorn", "uvicorn.error"))
+    # Le handler des logs va sur la racine, sur `uvicorn` et sur
+    # `uvicorn.access`, qui ne propagent pas : `uvicorn.error` propage déjà
+    # vers `uvicorn`. `uvicorn.access` écrit une ligne par requête : de quoi
+    # compter les requêtes de chaque route, et diviser ses erreurs par elles.
+    production_signals.start(
+        "oceens", logger_names=("uvicorn", "uvicorn.error", "uvicorn.access")
+    )
 
     logger.info("Initialisation de la base de données...")
     create_db_and_tables()

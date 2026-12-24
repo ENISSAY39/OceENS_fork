@@ -8,7 +8,8 @@ dans son `main()`) envoie à PostHog :
 - ses exceptions (Error tracking), avec la propriété `environment` ;
 - l'identité du contexte qui les a levées (`context()`) : l'e-mail de
   l'utilisateur connecté, ou `oceens-summaries` pour le daemon ;
-- ses logs (Logs), en OTLP, avec `service.name` et `deployment.environment`.
+- ses logs (Logs), en OTLP, avec `service.name` et `deployment.environment`,
+  sans l'adresse du client sur les lignes de requête d'uvicorn.
 
 Une exception que le code rattrape pour répondre lui-même ne sort jamais du
 contexte : elle n'est envoyée que si le code la passe à
@@ -16,6 +17,7 @@ contexte : elle n'est envoyée que si le code la passe à
 """
 
 from contextlib import contextmanager
+import copy
 import logging
 import os
 
@@ -37,6 +39,21 @@ _client = None
 _log_provider = None
 _log_handler = None
 _loggers_with_handler = []
+
+
+def _without_client_address(record):
+    """La ligne de requête d'uvicorn, l'adresse du client remplacée par `-`.
+
+    `uvicorn.access` écrit `'%s - "%s %s HTTP/%s" %d'`, l'adresse (l'IP vue
+    derrière le proxy, `FORWARDED_ALLOW_IPS`) en premier argument. Le taux
+    d'erreur n'en a pas besoin. Les autres handlers reçoivent l'enregistrement
+    intact : le filtre en retourne une copie.
+    """
+    if record.name != "uvicorn.access" or not isinstance(record.args, tuple) or not record.args:
+        return record
+    anonymous = copy.copy(record)
+    anonymous.args = ("-",) + record.args[1:]
+    return anonymous
 
 
 def read_settings():
@@ -97,6 +114,7 @@ def start(service_name, logger_names=()):
         )
     )
     _log_handler = LoggingHandler(logger_provider=_log_provider)
+    _log_handler.addFilter(_without_client_address)
 
     root = logging.getLogger()
     root.setLevel(logging.INFO)
