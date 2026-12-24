@@ -225,7 +225,9 @@ A signal is **missing** when something went wrong and nothing said so, and **mis
 it said something other than what was true. Each case gives what was seen, what was actually
 happening, how it was found, and the commit or PR that closed the gap, or why it stays open.
 They come from the code, the pull requests and the logs; **none was observed as a PostHog
-row**, because none has been read. TODO: add each case a PostHog row misleads once rows exist.
+row**, because none has been read. The one PostHog line read so far (case 2, 24 December
+2026) shows a signal that now reads right. TODO: add each case a PostHog row misleads once
+rows exist.
 
 ### 1. Caught exceptions were invisible (missing)
 
@@ -278,11 +280,13 @@ row**, because none has been read. TODO: add each case a PostHog row misleads on
 - **How it was found.** Neither from the interface nor from PostHog: with `az webapp log
   tail`, in the app's log stream.
 
-  > TODO(utilisateur): date = ?, environnement = ?, ligne de log = ?
-
-  Whether PostHog could have shown it depends on that date: the provider test reports what it
-  catches only since `a701c70` (PR #16, 17 October 2026). From then on, the `HTTPError` it
-  sends carries "401 Client Error: Unauthorized" in its message.
+  **Date, environment and log line: not kept.** The log stream was read live and not saved,
+  and the staging logs that can still be downloaded start on 12 December 2026. The 401 seen
+  on staging on 11 December at 15:08 is not this case: it came from a dev login key left out
+  on `/dev/login`, not from a provider. So whether PostHog could have shown it is not known
+  either: the provider test reports what it catches only since `a701c70` (PR #16, 17 October
+  2026), and from then on the `HTTPError` it sends carries "401 Client Error: Unauthorized"
+  in its message.
 - **Closed by.** Commit `821b5c6`, merged in [PR #32](https://github.com/ENISSAY39/OceENS_fork/pull/32). The
   test now catches `HTTPError` before `RequestException`
   ([`providers.py`](../src/oceens/routers/llm/providers.py) lines 441-457). A 401 or 403
@@ -293,6 +297,25 @@ row**, because none has been read. TODO: add each case a PostHog row misleads on
   "Serveur injoignable". Tests: [`tests/test_provider_test_route.py`](../tests/test_provider_test_route.py);
   the 401 and 500 tests fail on `f2b04b7` with "Serveur injoignable", the unreachable one
   passes on both.
+- **Seen since the fix.** On 24 December 2026 on staging (deploy of `d49d780`), the Mistral
+  key answered **HTTP 402** "You need a subscription to access this API". It was read right in
+  both places, and neither says "Serveur injoignable":
+  - `/backend/providers`, under the provider: "Crédit ou quota épuisé chez le fournisseur : la clé est valide
+    mais le compte ne peut plus générer. […] (fournisseur Ollama EPF, modèle
+    ministral-14b-latest, HTTP 402)"
+    ([`evidence/c3f-provider-402-staging.png`](evidence/c3f-provider-402-staging.png));
+  - **PostHog Logs**, project Oceens-Fork, the startup ping at level Warn, three seconds
+    after "Initialisation de la base de données…"
+    ([`evidence/c3f-posthog-logs-402-staging.png`](evidence/c3f-posthog-logs-402-staging.png)):
+
+    ```text
+    2026-12-24 13:27:09.461  Ping fournisseur Ollama EPF (quota) : ⚠️ Crédit ou quota épuisé chez le fournisseur : la clé est valide mais le compte ne peut plus générer. Rechargez le compte ou choisissez un autre fournisseur. (fournisseur Ollama EPF, modèle ministral-14b-latest, HTTP 402) Détail : You need a subscription to access this API.
+    ```
+
+    The time is UTC (14:27 in Paris): the deploy run of `d49d780` ended at 13:27:30 UTC.
+    So this signal now reaches PostHog without `az webapp log tail`. The line is the
+    ping's, which named HTTP statuses before `821b5c6` too: it shows the signal reading right,
+    not the fix itself. The **Tester** button after the fix is shown by the tests above only.
 - **Found on the way, left.** The French messages already in `providers.py` are stored
   double-encoded (already in `0da8b48`, the file's first commit under that path), so the ping's "Clé d'API refusée" reaches the browser as
   "ClÃ© d'API refusÃ©e" (as do "Non authentifiÃ©." and "AccÃ¨s refusÃ©."). The two messages
