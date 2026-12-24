@@ -313,7 +313,9 @@ rows exist.
     ```
 
     The time is UTC (14:27 in Paris): the deploy run of `d49d780` ended at 13:27:30 UTC.
-    So this signal now reaches PostHog without `az webapp log tail`.
+    So this signal now reaches PostHog without `az webapp log tail`. The line is the
+    ping's, which named HTTP statuses before `821b5c6` too: it shows the signal reading right,
+    not the fix itself. The **Tester** button after the fix is shown by the tests above only.
 - **Found on the way, left.** The French messages already in `providers.py` are stored
   double-encoded (already in `0da8b48`, the file's first commit under that path), so the ping's "Clé d'API refusée" reaches the browser as
   "ClÃ© d'API refusÃ©e" (as do "Non authentifiÃ©." and "AccÃ¨s refusÃ©."). The two messages
