@@ -15,7 +15,7 @@ PostHog, and none is invented.
   ingestion host the deploy writes, `https://eu.i.posthog.com`
   ([`action.yml`](../.github/actions/deploy-to-app-service/action.yml) line 75); every error
   carries an `environment` property, `staging` or `production`
-  ([`production_signals.py`](../src/oceens/core/production_signals.py) line 80).
+  ([`production_signals.py`](../src/oceens/core/production_signals.py) line 97).
 
 ---
 
@@ -45,27 +45,32 @@ the C3 review's definition. The two course texts disagree, and this file does no
 - **Sent since this PR.** The web server sends `uvicorn.access` to PostHog Logs
   ([`main.py`](../src/oceens/main.py) lines 136-142). Under uvicorn, `uvicorn.access` does not
   propagate to the root logger (uvicorn's `LOGGING_CONFIG`), so it gets the handler itself
-  ([`production_signals.py`](../src/oceens/core/production_signals.py) lines 104-109). Test:
+  ([`production_signals.py`](../src/oceens/core/production_signals.py) lines 122-127). Test:
   `test_each_request_line_of_uvicorn_access_reaches_posthog_logs`
   ([`tests/test_production_signals.py`](../tests/test_production_signals.py) line 291). It
   fails without the change (`assert [] == [...]`: no access line arrives) and passes with it.
 - **What one line carries.** Its body, as uvicorn writes it after each response
   (`uvicorn/protocols/http/h11_impl.py` lines 482-489, uvicorn 0.52.4):
-  `<client address> - "<METHOD> <path and query string> HTTP/<version>" <status>`, for
-  example `127.0.0.1:50000 - "GET /api/surveys/12/export HTTP/1.1" 500`. Its resource:
+  `- - "<METHOD> <path and query string> HTTP/<version>" <status>`, for example
+  `- - "GET /api/surveys/12/export HTTP/1.1" 500`: uvicorn puts the client address first,
+  and the handler sends `-` in its place (see below). Its resource:
   `service.name` = `oceens` and `deployment.environment` = the `POSTHOG_ENVIRONMENT` setting
-  (`production_signals.py` lines 83-89); the test checks both. Its attributes: only
+  (`production_signals.py` lines 100-106); the test checks both. Its attributes: only
   `code.file.path`, `code.function.name` and `code.line.number` (read locally from
   OpenTelemetry's `LoggingHandler`, opentelemetry-sdk 1.44.0).
 - **What it does not carry.** No user identity: uvicorn writes the line outside the request's
   PostHog context, and the log handler does not read that context anyway. Requests can be
   counted per route, not per user. No route template either: the path holds the real ids
   and the query string.
-- **An IP address goes with it.** The image sets `FORWARDED_ALLOW_IPS="*"`
+- **No IP address goes with it.** The image sets `FORWARDED_ALLOW_IPS="*"`
   ([`Dockerfile`](../Dockerfile) line 41), so uvicorn reads the client address from
-  `X-Forwarded-For`: behind App Service, that is the user's IP address, now stored in PostHog
-  Logs. This PR does not filter it. TODO(decision): keep it, or drop it from the line before
-  it is sent.
+  `X-Forwarded-For`: behind App Service, that is the user's IP address. The rate does not
+  need it, so a filter on the PostHog log handler sends a copy of the line with `-` in its
+  place (`_without_client_address()`,
+  [`production_signals.py`](../src/oceens/core/production_signals.py) lines 44-56). Azure's
+  own logs, written by uvicorn's console handler, keep it as before. Test:
+  `test_the_other_handlers_of_uvicorn_access_still_get_the_client_address` (line 323): it
+  fails without the filter (the body sent starts with `203.0.113.7:50000`) and passes with it.
 - **Cost.** One log line per request, from the web server only (the daemon serves no
   request). PostHog Logs is free up to **10 GB a month**, then $0.25 per GB
   ([posthog.com/pricing](https://posthog.com/pricing), "Free every month" table, Logs row,

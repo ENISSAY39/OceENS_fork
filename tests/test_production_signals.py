@@ -295,7 +295,8 @@ def test_each_request_line_of_uvicorn_access_reaches_posthog_logs(
 
     Le lifespan démarre les signaux comme en production. Les loggers d'uvicorn
     propagent comme sa configuration le règle : `uvicorn` et `uvicorn.access`
-    ne propagent pas vers la racine.
+    ne propagent pas vers la racine. L'adresse du client (son IP, derrière le
+    proxy d'Azure) n'est pas envoyée : `-` la remplace.
     """
     for name, config in LOGGING_CONFIG["loggers"].items():
         monkeypatch.setattr(logging.getLogger(name), "propagate", config.get("propagate", True))
@@ -316,6 +317,37 @@ def test_each_request_line_of_uvicorn_access_reaches_posthog_logs(
         for body, resource in logs_sent()
         if "HTTP/1.1" in body
     ]
-    assert access == [
-        ('127.0.0.1:50000 - "GET /api/surveys/12/export HTTP/1.1" 500', "oceens", "test")
-    ]
+    assert access == [('- - "GET /api/surveys/12/export HTTP/1.1" 500', "oceens", "test")]
+
+
+def test_the_other_handlers_of_uvicorn_access_still_get_the_client_address(
+    monkeypatch, posthog_host
+):
+    """Seule la ligne envoyée à PostHog perd l'adresse : celle des logs d'Azure la garde."""
+    for name, config in LOGGING_CONFIG["loggers"].items():
+        monkeypatch.setattr(logging.getLogger(name), "propagate", config.get("propagate", True))
+    monkeypatch.delenv("RUN_SUMMARIES_DAEMON", raising=False)
+    monkeypatch.setenv("POSTHOG_PROJECT_TOKEN", "phc_test")
+    monkeypatch.setenv("POSTHOG_HOST", posthog_host)
+    monkeypatch.setenv("POSTHOG_ENVIRONMENT", "test")
+    seen = []
+
+    class Keeps(logging.Handler):
+        def emit(self, record):
+            seen.append(record.getMessage())
+
+    access_logger = logging.getLogger("uvicorn.access")
+    with TestClient(create_app()):
+        # Après le handler de PostHog, comme celui de la sortie standard s'il
+        # passait après : une adresse effacée sur place lui manquerait.
+        keeps = Keeps()
+        access_logger.addHandler(keeps)
+        try:
+            access_logger.info(
+                '%s - "%s %s HTTP/%s" %d', "203.0.113.7:50000", "GET", "/", "1.1", 200
+            )
+        finally:
+            access_logger.removeHandler(keeps)
+
+    assert seen == ['203.0.113.7:50000 - "GET / HTTP/1.1" 200']
+    assert [body for body, _ in logs_sent() if "HTTP/1.1" in body] == ['- - "GET / HTTP/1.1" 200']
