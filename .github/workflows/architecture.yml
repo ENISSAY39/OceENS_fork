@@ -108,3 +108,7 @@ jobs:
           mistral-api-key: ${{ secrets.MISTRAL_API_KEY }}
           posthog-project-token: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
           posthog-environment: staging
+          # Staging calls Mistral directly, like a laptop. Only production
+          # calls the URL the instructor gave (Lab 3, step 6), from its own
+          # Environment: never point staging at it.
+          default-provider-base-url: https://api.mistral.ai/v1

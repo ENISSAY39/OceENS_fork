@@ -75,6 +75,8 @@ jobs:
 
       # An empty DEV_LOGIN_KEY would open the sign-in to anyone who has the URL,
       # so a missing setting stops the job before anything is deployed.
+      # DEFAULT_PROVIDER_BASE_URL is production's only: the URL the instructor
+      # gave, which staging never receives.
       - name: Check that the production Environment is filled in
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
@@ -86,10 +88,12 @@ jobs:
           DEV_LOGIN_KEY: ${{ secrets.DEV_LOGIN_KEY }}
           MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
           POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+          DEFAULT_PROVIDER_BASE_URL: ${{ secrets.DEFAULT_PROVIDER_BASE_URL }}
         run: |
           missing=0
           for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP \
-            AZURE_WEBAPP_NAME SECRET_KEY DEV_LOGIN_KEY MISTRAL_API_KEY POSTHOG_PROJECT_TOKEN; do
+            AZURE_WEBAPP_NAME SECRET_KEY DEV_LOGIN_KEY MISTRAL_API_KEY POSTHOG_PROJECT_TOKEN \
+            DEFAULT_PROVIDER_BASE_URL; do
             if [ -z "${!name}" ]; then
               echo "$name is not set in the production Environment" >&2
               missing=1
@@ -116,3 +120,6 @@ jobs:
           mistral-api-key: ${{ secrets.MISTRAL_API_KEY }}
           posthog-project-token: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
           posthog-environment: production
+          # The URL the instructor gave (Lab 3, step 6), in place of
+          # Mistral's: it relays the same MISTRAL_API_KEY and never stores it.
+          default-provider-base-url: ${{ secrets.DEFAULT_PROVIDER_BASE_URL }}
