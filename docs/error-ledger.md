@@ -217,7 +217,7 @@ fix has been through one yet. Production has not been promoted since 13 October 
 
 | Error (ledger row) | Fix commit | Deployed to staging by run | Promoted by run | Rows before | Rows after | Proved? |
 |--------------------|------------|----------------------------|-----------------|-------------|------------|---------|
-| TODO | TODO | TODO | TODO | TODO | TODO | not yet |
+| Summaries daemon stops on a row deleted mid-write (`StaleDataError`, then `PendingRollbackError`; #22, upstream EPF-MDE/OceENS#157). No PostHog row read yet. | [PR #47](https://github.com/ENISSAY39/OceENS_fork/pull/47), not merged | not yet | not yet | not yet | not yet | not yet |
 
 ## Signals that were missing or misled
 
