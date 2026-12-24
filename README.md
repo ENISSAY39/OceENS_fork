@@ -557,7 +557,8 @@ token from the Environment's `POSTHOG_PROJECT_TOKEN` secret (see
 [How the fork is deployed](#how-the-fork-is-deployed)). A deploy stops before building if that
 secret is missing.
 
-**Not read yet.** No production signal has been read, and none is claimed here.
+**Read on production since 24 December 2026.** One action of mine, read in PostHog both as a
+log line and as an error; nothing else from production is claimed here.
 
 - **Production runs the wiring since 24 December 2026, 18:56 UTC.** Until then it ran
   `7291905`, from the first Promotion (run `38384524251`, 13 October 2026), three days before
@@ -566,11 +567,30 @@ secret is missing.
   deployed `e42183f` ([Promotion to production](#promotion-to-production)), and production
   has answered `x-oceens-revision: e42183f…` since. Its settings hold
   `POSTHOG_ENVIRONMENT` and `POSTHOG_PROJECT_TOKEN` (names read with `az webapp config
-  appsettings list`, values not printed). **TODO(production rows):** nothing has been read in
-  PostHog for `environment` `production` yet; read there first the provider test's
-  `HTTPError` of 18:59:15 and 19:00:02 UTC (see
-  [How the fork is deployed](#how-the-fork-is-deployed)) in Error tracking, and its
-  `Test fournisseur Ollama EPF : HTTP 503` line in Logs.
+  appsettings list`, values not printed).
+- **Production reports to PostHog with `environment` `production`.** "Tester" on the provider
+  row "Ollama EPF", clicked on production at 18:59:15 and 19:00:02 UTC, wrote two lines read in
+  PostHog Logs, project Oceens-Fork, filters `severity_level = warn` and
+  `deployment.environment = production`, service `oceens`
+  ([screenshot](docs/evidence/c3a-production-logs-test-fournisseur.png), token hidden):
+
+  ```text
+  2026-12-24 19:00:02.826  Test fournisseur Ollama EPF : HTTP 503 : 503 Server Error: Service Unavailable for url: https://epf-mde-course-gateway.azurewebsites.net/oceens/<token>/v1/models
+  2026-12-24 18:59:15.288  Test fournisseur Ollama EPF : HTTP 503 : 503 Server Error: Service Unavailable for url: https://epf-mde-course-gateway.azurewebsites.net/oceens/<token>/v1/models
+  ```
+
+  The times are UTC: they match the container log's `18:59:15.2900333Z` and
+  `19:00:02.8271016Z` to 2 ms. The code that wrote them is the `logger.warning("Test
+  fournisseur %s : HTTP %s : %s", ...)` of
+  [`providers.py`](src/oceens/routers/llm/providers.py) line 447 (logger `uvicorn`), in the
+  route's `except HTTPError`. The same click's exception, sent by `report_caught_exception`
+  at line 442, is issue `HTTPError` (id `01a2a96c-086a-77b3-a146-be38cc7068fe`) in Error
+  tracking: 2 occurrences, 1 user, `environment` `production`, tagged Handled
+  ([stack](docs/evidence/c3a-production-httperror-stacktrace.png),
+  [properties](docs/evidence/c3a-production-httperror-properties.png)). The 503 came from the
+  instructor's gateway, which was down, not from the fork (Error Ledger,
+  [Production error read](docs/error-ledger.md#production-error-read-23)). Not read on
+  production yet: the [ranking query](docs/error-ledger.md#ranking-query) (#24).
 - **Staging has received the wiring**, with every deploy of the default branch since PR #15
   (for example runs `38960317440` and `39010671386`). Exceptions provoked on staging on
   24 December 2026 were read in PostHog Error tracking, project Oceens-Fork: `StaleDataError`
@@ -894,7 +914,11 @@ is sent or any generation is tried. Read from a laptop at 19:04 and 19:06 UTC, t
 answered `503` to `GET <base>/models` with and without the `Authorization` header (the same
 2686-byte page), and to `GET /` on its root: App Service's own "503 Service Unavailable … The
 server is unable to handle your request right now" page, not a JSON error relayed from
-Mistral. So the gateway app was unavailable; the app named its status right. **TODO:** test
+Mistral. So the gateway app was unavailable; the app named its status right. Its root still
+showed that page at 19:25:20 UTC, by the page's own clock
+([screenshot](docs/evidence/c3a-production-gateway-503.png)). Both clicks also reached
+PostHog, as two Warn lines in Logs and one `HTTPError` issue in Error tracking, both
+`production` ([Production signals](#production-signals-posthog-c3)). **TODO:** test
 the row again once the gateway answers. When it does, the generation ping relays the same
 `MISTRAL_API_KEY`, which Mistral answered with HTTP 402 "You need a subscription to access
 this API" on staging the same day (see the
