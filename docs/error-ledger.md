@@ -8,8 +8,8 @@ in the repository, so that its structure can be read and reviewed here.
 `7291905`, deployed on 13 October 2026, three days before the PostHog wiring was merged (see
 [Production signals](../README.md#production-signals-posthog-c3)). No production row below
 comes from PostHog, and none is invented. What was read so far comes from staging, on 24
-December 2026: a log line for signal 2, and the before of #22
-([Fix proved after deploy](#fix-proved-after-deploy)).
+December 2026: a log line for signal 2, the before of #22, and its after on staging, read in the
+container log ([Fix proved after deploy](#fix-proved-after-deploy)).
 
 - TODO(ledger issue): open the Error Ledger as a sub-issue of the Design Document and link it
   here. This file does not replace it, and nothing has been opened on GitHub from here.
@@ -219,7 +219,7 @@ fix has been through one yet. Production has not been promoted since 13 October 
 
 | Error (ledger row) | Fix commit | Deployed to staging by run | Promoted by run | Rows before | Rows after | Proved? |
 |--------------------|------------|----------------------------|-----------------|-------------|------------|---------|
-| Summaries daemon stops on a row deleted mid-write (`StaleDataError`, then `PendingRollbackError`; #22, upstream EPF-MDE/OceENS#157). | [PR #47](https://github.com/ENISSAY39/OceENS_fork/pull/47), not merged | not yet | not yet | **Staging only**, read 24 December 2026 ~16:10 UTC: issue `PendingRollbackError` (id `01a2a8b0-2089-7173-9ebf-486a8a8a6824`), caused by `StaleDataError`, caused by `ConnectTimeout`; 1 exception, 1 user (the daemon's identity), 1 survey (`survey_id` 4), first and last seen 24 December ~15:34 UTC, `environment` `staging`. Screenshots: [stack](evidence/c3e-before-pendingrollback-stacktrace.png), [properties](evidence/c3e-before-pendingrollback-properties.png), [issue list](evidence/c3e-before-error-tracking-list.png). Reproduction below. No production row: production runs `7291905`. | not yet | not yet |
+| Summaries daemon stops on a row deleted mid-write (`StaleDataError`, then `PendingRollbackError`; #22, upstream EPF-MDE/OceENS#157). | [PR #47](https://github.com/ENISSAY39/OceENS_fork/pull/47), merged 24 December 2026 16:27 UTC as `348fda3` | Run 51624800829, job "deploy to staging", success 24 December 2026 16:33 UTC, revision `348fda3` (read in `x-oceens-revision` on `/dev/login` before the reproduction) | not yet | **Staging only**, read 24 December 2026 ~16:10 UTC: issue `PendingRollbackError` (id `01a2a8b0-2089-7173-9ebf-486a8a8a6824`), caused by `StaleDataError`, caused by `ConnectTimeout`; 1 exception, 1 user (the daemon's identity), 1 survey (`survey_id` 4), first and last seen 24 December ~15:34 UTC, `environment` `staging`. Screenshots: [stack](evidence/c3e-before-pendingrollback-stacktrace.png), [properties](evidence/c3e-before-pendingrollback-properties.png), [issue list](evidence/c3e-before-error-tracking-list.png). Reproduction below. No production row: production runs `7291905`. | **Staging only**, 24 December 2026 17:21-17:31 UTC, read in the container log and on the dashboard, not yet in PostHog: the deleted row is dropped ("Synthèse 1 supprimée pendant sa génération : abandonnée.", 17:22:45), no `PendingRollbackError`, and the daemon goes on: after a new generation, one row fails about every 60 s ("0/85 [...] (5 en échec)" at 17:29:17; before the fix, "(0 en échec)" with no daemon left). Reproduction below. Production: not yet, after the next Promotion. | not yet: production pending |
 
 **#22 before, on staging** (revision `5c6874b`, 24 December 2026, times UTC). No LLM was
 called: the summaries used a fake provider, "Faux fournisseur", whose base URL
@@ -250,6 +250,49 @@ exceptions, ~15:11).
    "Génération des résumés en cours : 0/85, il reste environ 31 min (0 en échec)", and the daemon
    had written no line since 15:34:03 (case 4 of
    [Signals that were missing or misled](#signals-that-were-missing-or-misled)).
+
+**#22 after, on staging** (revision `348fda3`, deployed by run 51624800829, 24 December 2026,
+times UTC). Same setup as the before, recreated after the deploy wiped the database: "Faux
+fournisseur" (`openai`, `http://example.com:81/v1`, key setting `LLM_FAKE_API_KEY`, model
+`faux-modele`) and a prompt that uses it. Staging was not restarted during the reproduction.
+
+1. 17:21:36: summaries generated for survey 4, 85 rows.
+2. 17:22:26: `POST /api/surveys/4/destroy-summaries` (303), while the daemon waits in
+   `check_model`.
+3. 17:22:45: the check fails, the daemon drops the deleted row, and goes on (container log,
+   `az webapp log tail`):
+
+   ```text
+   17:22:45.20 ERROR:     Vérification du modèle faux-modele impossible chez Faux fournisseur
+   17:22:45.66 WARNING:   Synthèse 1 supprimée pendant sa génération : abandonnée.
+   ```
+
+   No `StaleDataError` traceback and no `PendingRollbackError` in the log: `StaleDataError` is
+   caught, logged as that warning, sent to Error tracking on purpose, and rolled back
+   ([`summaries_generator_daemon.py` at `348fda3`](https://github.com/ENISSAY39/OceENS_fork/blob/348fda3/src/oceens/summaries_generator_daemon.py#L359-L375));
+   the row's id is read before the processing (line 359), so nothing reads the failed session.
+4. 17:23:37: summaries generated again for survey 4. The daemon takes the rows one by one, and
+   each fails its model check, about 60 s apart:
+
+   ```text
+   17:24:46.06 ERROR:     Vérification du modèle faux-modele impossible chez Faux fournisseur
+   17:25:46.33 ERROR:     Vérification du modèle faux-modele impossible chez Faux fournisseur
+   17:26:46.68 ERROR:     Vérification du modèle faux-modele impossible chez Faux fournisseur
+   17:27:47.06 ERROR:     Vérification du modèle faux-modele impossible chez Faux fournisseur
+   17:28:47.43 ERROR:     Vérification du modèle faux-modele impossible chez Faux fournisseur
+   ```
+
+   The dashboard read "Génération des résumés en cours : 0/85, il reste environ 30 min (3 en
+   échec)" at 17:27:22, then "0/85, il reste environ 29 min (5 en échec)" at 17:29:17. Before the
+   fix it stayed at "(0 en échec)".
+5. 17:29:26: `destroy-summaries` again, to empty the queue rather than let 80 more rows fail. At
+   17:29:48 the daemon dropped the row it was on, "Synthèse 6 supprimée pendant sa génération :
+   abandonnée.", with again no `PendingRollbackError`. Across 17:21-17:31, the container log has
+   7 model-check tracebacks (`ConnectTimeout`) and nothing else from the daemon.
+
+- TODO(PostHog after): read Error tracking for staging over 24 December 2026 17:20-17:35 UTC:
+  expected 2 `StaleDataError` (sent on purpose) and 7 `ConnectTimeout`, and no new
+  `PendingRollbackError`. Not read here.
 
 ## Signals that were missing or misled
 
@@ -394,7 +437,8 @@ Seen on staging on 24 December 2026, while reproducing #22
   48-55): it reads the `summaries` table only, and nothing tells it whether a daemon consumes
   it. There is no heartbeat, and `main.py` keeps the `Popen` (line 86) only to stop it at
   shutdown (lines 155-161). Found in the container log: no daemon line after 15:34:03.
-  **Partly closed by [PR #47](https://github.com/ENISSAY39/OceENS_fork/pull/47), once merged**:
+  **Partly closed by [PR #47](https://github.com/ENISSAY39/OceENS_fork/pull/47)**, merged 24
+  December 2026 and seen on staging the same day ([Fix proved after deploy](#fix-proved-after-deploy)):
   in this case the daemon drops the deleted row and goes on
   ([`tests/test_summaries_daemon_survives.py`](../tests/test_summaries_daemon_survives.py)).
   **Open** for a daemon that dies for any other reason: the estimate keeps running with nothing
