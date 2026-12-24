@@ -304,18 +304,22 @@ rows exist.
     mais le compte ne peut plus générer. […] (fournisseur Ollama EPF, modèle
     ministral-14b-latest, HTTP 402)"
     ([`evidence/c3f-provider-402-staging.png`](evidence/c3f-provider-402-staging.png));
-  - **PostHog Logs**, project Oceens-Fork, the startup ping at level Warn, three seconds
-    after "Initialisation de la base de données…"
+  - **PostHog Logs**, project Oceens-Fork, at level Warn: the click on **Tester**, logged by
+    the route `GET /backend/providers/1/test` three seconds after the `/dev/login` that
+    opened the session
     ([`evidence/c3f-posthog-logs-402-staging.png`](evidence/c3f-posthog-logs-402-staging.png)):
 
     ```text
     2026-12-24 13:27:09.461  Ping fournisseur Ollama EPF (quota) : ⚠️ Crédit ou quota épuisé chez le fournisseur : la clé est valide mais le compte ne peut plus générer. Rechargez le compte ou choisissez un autre fournisseur. (fournisseur Ollama EPF, modèle ministral-14b-latest, HTTP 402) Détail : You need a subscription to access this API.
     ```
 
-    The time is UTC (14:27 in Paris): the deploy run of `d49d780` ended at 13:27:30 UTC.
-    So this signal now reaches PostHog without `az webapp log tail`. The line is the
-    ping's, which named HTTP statuses before `821b5c6` too: it shows the signal reading right,
-    not the fix itself. The **Tester** button after the fix is shown by the tests above only.
+    The time is UTC (14:27 in Paris), and the same click is in the container log with
+    `GET /backend/providers/1/test HTTP/1.1" 200 OK` right after it (the route answers 200
+    with `"ok": false`, so the status line alone says nothing). So this signal now reaches
+    PostHog without `az webapp log tail`. The line comes from the last step of the test, the
+    generation ping (`ping_generation`), which named HTTP statuses before `821b5c6` too: it
+    shows the signal reading right, not the fix itself. The 401 on the model listing, which
+    `821b5c6` changed, is shown by the tests above only.
 - **Found on the way, left.** The French messages already in `providers.py` are stored
   double-encoded (already in `0da8b48`, the file's first commit under that path), so the ping's "Clé d'API refusée" reaches the browser as
   "ClÃ© d'API refusÃ©e" (as do "Non authentifiÃ©." and "AccÃ¨s refusÃ©."). The two messages
