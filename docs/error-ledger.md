@@ -156,7 +156,7 @@ row**, because none has been read. TODO: add each case a PostHog row misleads on
   Whether PostHog could have shown it depends on that date: the provider test reports what it
   catches only since `a701c70` (PR #16, 17 October 2026). From then on, the `HTTPError` it
   sends carries "401 Client Error: Unauthorized" in its message.
-- **Closed by.** Commit `821b5c6`, on branch `feat/26-missing-signals`, not merged yet. The
+- **Closed by.** Commit `821b5c6`, merged in [PR #32](https://github.com/ENISSAY39/OceENS_fork/pull/32). The
   test now catches `HTTPError` before `RequestException`
   ([`providers.py`](../src/oceens/routers/llm/providers.py) lines 441-457). A 401 or 403
   answers "Clé d'API refusée par le fournisseur (voir les logs serveur)." with
