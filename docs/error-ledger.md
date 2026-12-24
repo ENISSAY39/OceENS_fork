@@ -9,7 +9,7 @@ in the repository, so that its structure can be read and reviewed here.
 [Production signals](../README.md#production-signals-posthog-c3)). No production row below
 comes from PostHog, and none is invented. What was read so far comes from staging, on 24
 December 2026: a log line for signal 2, the before of #22, and its after on staging, read in the
-container log ([Fix proved after deploy](#fix-proved-after-deploy)).
+container log and in PostHog Error tracking ([Fix proved after deploy](#fix-proved-after-deploy)).
 
 - TODO(ledger issue): open the Error Ledger as a sub-issue of the Design Document and link it
   here. This file does not replace it, and nothing has been opened on GitHub from here.
@@ -219,7 +219,7 @@ fix has been through one yet. Production has not been promoted since 13 October 
 
 | Error (ledger row) | Fix commit | Deployed to staging by run | Promoted by run | Rows before | Rows after | Proved? |
 |--------------------|------------|----------------------------|-----------------|-------------|------------|---------|
-| Summaries daemon stops on a row deleted mid-write (`StaleDataError`, then `PendingRollbackError`; #22, upstream EPF-MDE/OceENS#157). | [PR #47](https://github.com/ENISSAY39/OceENS_fork/pull/47), merged 24 December 2026 16:27 UTC as `348fda3` | Run 51624800829, job "deploy to staging", success 24 December 2026 16:33 UTC, revision `348fda3` (read in `x-oceens-revision` on `/dev/login` before the reproduction) | not yet | **Staging only**, read 24 December 2026 ~16:10 UTC: issue `PendingRollbackError` (id `01a2a8b0-2089-7173-9ebf-486a8a8a6824`), caused by `StaleDataError`, caused by `ConnectTimeout`; 1 exception, 1 user (the daemon's identity), 1 survey (`survey_id` 4), first and last seen 24 December ~15:34 UTC, `environment` `staging`. Screenshots: [stack](evidence/c3e-before-pendingrollback-stacktrace.png), [properties](evidence/c3e-before-pendingrollback-properties.png), [issue list](evidence/c3e-before-error-tracking-list.png). Reproduction below. No production row: production runs `7291905`. | **Staging only**, 24 December 2026 17:21-17:31 UTC, read in the container log and on the dashboard, not yet in PostHog: the deleted row is dropped ("Synthèse 1 supprimée pendant sa génération : abandonnée.", 17:22:45), no `PendingRollbackError`, and the daemon goes on: after a new generation, one row fails about every 60 s ("0/85 [...] (5 en échec)" at 17:29:17; before the fix, "(0 en échec)" with no daemon left). Reproduction below. Production: not yet, after the next Promotion. | not yet: production pending |
+| Summaries daemon stops on a row deleted mid-write (`StaleDataError`, then `PendingRollbackError`; #22, upstream EPF-MDE/OceENS#157). | [PR #47](https://github.com/ENISSAY39/OceENS_fork/pull/47), merged 24 December 2026 16:27 UTC as `348fda3` | Run 51624800829, job "deploy to staging", success 24 December 2026 16:33 UTC, revision `348fda3` (read in `x-oceens-revision` on `/dev/login` before the reproduction) | not yet | **Staging only**, read 24 December 2026 ~16:10 UTC: issue `PendingRollbackError` (id `01a2a8b0-2089-7173-9ebf-486a8a8a6824`), caused by `StaleDataError`, caused by `ConnectTimeout`; 1 exception, 1 user (the daemon's identity), 1 survey (`survey_id` 4), first and last seen 24 December ~15:34 UTC, `environment` `staging`. Screenshots: [stack](evidence/c3e-before-pendingrollback-stacktrace.png), [properties](evidence/c3e-before-pendingrollback-properties.png), [issue list](evidence/c3e-before-error-tracking-list.png). Reproduction below. No production row: production runs `7291905`. | **Staging only**, 24 December 2026 17:21-17:31 UTC, read in the container log and on the dashboard: the deleted row is dropped ("Synthèse 1 supprimée pendant sa génération : abandonnée.", 17:22:45), no `PendingRollbackError`, and the daemon goes on: after a new generation, one row fails about every 60 s ("0/85 [...] (5 en échec)" at 17:29:17; before the fix, "(0 en échec)" with no daemon left). PostHog Error tracking, read 24 December 2026 ~17:35 UTC, last hour: 2 issues only, `StaleDataError` (id `01a2a913-ac4e-71a3-b6e7-9965abc7dd19`; 2 occurrences, 1 user, `survey_id` 4, `environment` `staging`, tagged Handled, raised in `finish_summary` line 131: the one sent on purpose) and `ConnectTimeout` (id `01a2a8b0-208b-7341-8f3b-2f928dfd65df`; 7 occurrences, 1 user, `environment` `staging`); no `PendingRollbackError`. Screenshots: [issue list](evidence/c3e-after-staging-error-tracking-list.png), [`StaleDataError` stack](evidence/c3e-after-staging-staledataerror-stacktrace.png), [`StaleDataError` properties](evidence/c3e-after-staging-staledataerror-properties.png), [`ConnectTimeout` stack](evidence/c3e-after-staging-connecttimeout-stacktrace.png), [`ConnectTimeout` properties](evidence/c3e-after-staging-connecttimeout-properties.png). Reproduction below. Production: not yet, after the next Promotion. | not yet: production pending |
 
 **#22 before, on staging** (revision `5c6874b`, 24 December 2026, times UTC). No LLM was
 called: the summaries used a fake provider, "Faux fournisseur", whose base URL
@@ -290,9 +290,23 @@ fournisseur" (`openai`, `http://example.com:81/v1`, key setting `LLM_FAKE_API_KE
    abandonnée.", with again no `PendingRollbackError`. Across 17:21-17:31, the container log has
    7 model-check tracebacks (`ConnectTimeout`) and nothing else from the daemon.
 
-- TODO(PostHog after): read Error tracking for staging over 24 December 2026 17:20-17:35 UTC:
-  expected 2 `StaleDataError` (sent on purpose) and 7 `ConnectTimeout`, and no new
-  `PendingRollbackError`. Not read here.
+6. PostHog Error tracking, project Oceens-Fork, read 24 December 2026 ~17:35 UTC, range "Last
+   hour": 2 issues, and no `PendingRollbackError`
+   ([issue list](evidence/c3e-after-staging-error-tracking-list.png)).
+   - `StaleDataError` (id `01a2a913-ac4e-71a3-b6e7-9965abc7dd19`): 2 occurrences, 1 user, seen
+     13 and 6 minutes before the read, so about 17:22 and 17:29 (steps 3 and 5). Tagged
+     Handled: it is the exception the fix sends on purpose, raised in `finish_summary` (line
+     131), called by `process_summary` (line 208) from `main` (line 364), caused by
+     `ConnectTimeout` from `check_model` (`llm_client.py` line 467), then `MaxRetryError`
+     ([stack](evidence/c3e-after-staging-staledataerror-stacktrace.png)). Properties:
+     `environment` `staging`, `survey_id` 4
+     ([properties](evidence/c3e-after-staging-staledataerror-properties.png)).
+   - `ConnectTimeout` (id `01a2a8b0-208b-7341-8f3b-2f928dfd65df`): 7 occurrences, 1 user, as many
+     as the model-check tracebacks in the container log; stack `_list_models`
+     (`llm_client.py` line 442), `check_model` (line 467), `process_summary` (line 197)
+     ([stack](evidence/c3e-after-staging-connecttimeout-stacktrace.png)). Properties:
+     `environment` `staging`, `survey_id` 4
+     ([properties](evidence/c3e-after-staging-connecttimeout-properties.png)).
 
 ## Signals that were missing or misled
 
