@@ -170,10 +170,11 @@ records the refusal: ["the base branch policy prohibits the
 merge"](https://github.com/ENISSAY39/OceENS_fork/pull/12#issuecomment-5955283664). The
 branch is kept for the Oral and `b30d3aa` is not on the default branch.
 
-> **That refusal comes from a ruleset that no longer exists.** See
-> [Required checks (C2.c)](../README.md#required-checks-c2c): as of this page, the rulesets
-> API returns nothing, and GitHub reports PR #12 as mergeable. Read the comment above as what
-> happened on 2 October 2026, not as a protection that holds today.
+> **That refusal came from an earlier ruleset, later lost; a new one holds today.** The
+> ruleset `required-checks`, id `30419775`, created on 24 December 2026, requires `architecture`
+> and `test` on the default branch, and `gh pr view 12 -R ENISSAY39/OceENS_fork --json
+> mergeStateStatus,mergeable` now gives `{"mergeStateStatus":"BLOCKED","mergeable":"MERGEABLE"}`.
+> Its JSON and the before/after are in [Required checks (C2.c)](../README.md#required-checks-c2c).
 
 ## C1.e — Where it holds, and where it breaks
 
