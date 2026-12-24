@@ -23,6 +23,9 @@ venv/
 *.log
 *.error
 
-# Fichiers de développement : le jeu de réponses de démonstration n'entre pas
-# dans l'image, il est monté au lancement (voir docker-compose.yaml).
-src/oceens/seed_data/seed_answers*.csv
+# Les réponses de démonstration (src/oceens/seed_data/seed_answers*.csv) entrent
+# dans l'image, comme les sondages, répondants et soumissions qu'elles
+# complètent : staging et production reseedent leur base à chaque démarrage
+# depuis l'image seule, et sans réponses aucun résumé ne peut être généré
+# ("Aucune réponse dans ce sondage"). Ne pas les exclure ici
+# (tests/test_seed_answers_in_image.py).
