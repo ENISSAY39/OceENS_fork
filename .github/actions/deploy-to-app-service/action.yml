@@ -33,6 +33,11 @@ inputs:
   posthog-environment:
     description: What each error and log line is tagged with, staging or production.
     required: true
+  default-provider-base-url:
+    description: >-
+      Base URL the seeded LLM provider row calls: Mistral's own for staging,
+      the URL the instructor gave for production (Lab 3, step 6).
+    required: true
 
 runs:
   using: composite
@@ -46,8 +51,11 @@ runs:
     #   container's own disk, and is seeded again at every start.
     # - RUN_SUMMARIES_DAEMON=1: the container is the only process, so it starts
     #   the summaries daemon itself, as launch.sh did beside the website.
-    # - DEFAULT_PROVIDER_*: the seeded provider row keeps its name and points
-    #   at Mistral; KEY_ENV is the name of the variable, not the key.
+    # - DEFAULT_PROVIDER_*: the seeded provider row keeps its name and calls
+    #   the base URL the caller gives (staging: Mistral; production: the URL
+    #   the instructor gave, which relays the same Mistral key); KEY_ENV is
+    #   the name of the variable, not the key. An empty URL stops the deploy
+    #   before anything is written.
     # - POSTHOG_*: production signals, to PostHog's EU region, tagged with the
     #   environment's name. All three or none, or the app refuses to start.
     - name: Write this environment's settings to its app
@@ -60,7 +68,12 @@ runs:
         MISTRAL_API_KEY: ${{ inputs.mistral-api-key }}
         POSTHOG_PROJECT_TOKEN: ${{ inputs.posthog-project-token }}
         POSTHOG_ENVIRONMENT: ${{ inputs.posthog-environment }}
+        DEFAULT_PROVIDER_BASE_URL: ${{ inputs.default-provider-base-url }}
       run: |
+        if [ -z "$DEFAULT_PROVIDER_BASE_URL" ]; then
+          echo "default-provider-base-url is empty: the provider row would have no URL" >&2
+          exit 1
+        fi
         az webapp config appsettings set \
           --resource-group "$RESOURCE_GROUP" --name "$APP_NAME" --output none \
           --settings \
@@ -69,7 +82,7 @@ runs:
             AUTH_MODE=dev \
             RUN_SUMMARIES_DAEMON=1 \
             DEFAULT_PROVIDER_API_TYPE=openai \
-            DEFAULT_PROVIDER_BASE_URL=https://api.mistral.ai/v1 \
+            "DEFAULT_PROVIDER_BASE_URL=$DEFAULT_PROVIDER_BASE_URL" \
             DEFAULT_PROVIDER_MODEL=ministral-14b-latest \
             DEFAULT_PROVIDER_KEY_ENV=MISTRAL_API_KEY \
             POSTHOG_HOST=https://eu.i.posthog.com \

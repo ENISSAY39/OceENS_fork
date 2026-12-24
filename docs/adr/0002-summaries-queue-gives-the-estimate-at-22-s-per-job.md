@@ -38,7 +38,7 @@ database, or that mean goes above 24.2 s.**
   slowest measured job took 58.3 s. Real surveys have more answers per job than the seed, so
   the job duration (assumption B) is likely to be higher (line 33). And the deployed staging and production do not use the
   measured model: they run `ministral-14b-latest` on Mistral
-  ([`action.yml:72-73`](../../.github/actions/deploy-to-app-service/action.yml#L72-L73)),
+  ([`action.yml:85-86`](../../.github/actions/deploy-to-app-service/action.yml#L85-L86)),
   while 22 s was measured on `gemma4:26b` on Ollama EPF. **Whether 22 s holds on the deployed
   fork is not measured.**
 - **What does not break it: the size of the queue.** The estimate counts the whole queue, so
@@ -93,10 +93,10 @@ over-announced while later surveys wait behind it, since it is told about the wh
   ([`summaries_generator_daemon.py:295-296`](../../src/oceens/summaries_generator_daemon.py#L295-L296)),
   and sent to PostHog Logs under `oceens-summaries` when `POSTHOG_*` are set
   ([lines 320-324](../../src/oceens/summaries_generator_daemon.py#L320-L324); the deploy
-  writes them, [`action.yml:75-80`](../../.github/actions/deploy-to-app-service/action.yml#L75-L80)).
+  writes them, [`action.yml:88-93`](../../.github/actions/deploy-to-app-service/action.yml#L88-L93)).
 - **On the deployed fork, the log is the only one of the two that can be read.** The SQLite
   file stays on the container's own disk and is seeded again at every start
-  ([`action.yml:45-46`](../../.github/actions/deploy-to-app-service/action.yml#L45-L46)),
+  ([`action.yml:50-51`](../../.github/actions/deploy-to-app-service/action.yml#L50-L51)),
   and the image runs no SSH server, so the rows cannot be read from outside.
   [`scripts/summary_job_durations.py`](../../scripts/summary_job_durations.py) reads the
   sentence from the Docker logs that `az webapp log download` returns, and prints the last 10

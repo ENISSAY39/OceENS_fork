@@ -13,9 +13,9 @@ container log and in PostHog Error tracking ([Fix proved after deploy](#fix-prov
 
 - TODO(ledger issue): open the Error Ledger as a sub-issue of the Design Document and link it
   here. This file does not replace it, and nothing has been opened on GitHub from here.
-- TODO(PostHog project): name the PostHog project the Ledger reads. Its host is the EU
-  ingestion host the deploy writes, `https://eu.i.posthog.com`
-  ([`action.yml`](../.github/actions/deploy-to-app-service/action.yml) line 75); every error
+- **PostHog project:** Oceens-Fork (id 308882, EU region), the one every read below comes
+  from. Its host is the EU ingestion host the deploy writes, `https://eu.i.posthog.com`
+  ([`action.yml`](../.github/actions/deploy-to-app-service/action.yml) line 88); every error
   carries an `environment` property, `staging` or `production`
   ([`production_signals.py`](../src/oceens/core/production_signals.py) line 97).
 
@@ -171,7 +171,7 @@ How to read the ranking here:
 - A request with no signed-in user has no email to report, so it reaches nobody by name
   ([`main.py`](../src/oceens/main.py) lines 187-188).
 - Requests nobody made by hand count too: the deploy's wait polls `/dev/login`
-  ([`action.yml`](../.github/actions/deploy-to-app-service/action.yml) line 115). They add to
+  ([`action.yml`](../.github/actions/deploy-to-app-service/action.yml) line 128). They add to
   that route's requests only, and lower only its rate.
 
 ## Left for later

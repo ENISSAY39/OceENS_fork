@@ -552,7 +552,7 @@ It reached the fork in two pull requests, both merged:
 
 Each deploy writes `POSTHOG_HOST=https://eu.i.posthog.com` and `POSTHOG_ENVIRONMENT` (`staging`
 or `production`) to its app
-([`action.yml`](.github/actions/deploy-to-app-service/action.yml) lines 75-76), and the
+([`action.yml`](.github/actions/deploy-to-app-service/action.yml) lines 88-89), and the
 token from the Environment's `POSTHOG_PROJECT_TOKEN` secret (see
 [How the fork is deployed](#how-the-fork-is-deployed)). A deploy stops before building if that
 secret is missing.
@@ -564,9 +564,12 @@ secret is missing.
   since, so production runs an image that cannot send anything: "no error in PostHog" means
   "not wired" there, not "no error".
 - **Staging has received the wiring**, with every deploy of the default branch since PR #15
-  (for example runs `38960317440` and `39010671386`). This README does not show an event that
-  arrived from it. TODO(evidence): the exception provoked on staging, with the PostHog issue's
-  URL.
+  (for example runs `38960317440` and `39010671386`). Exceptions provoked on staging on
+  24 December 2026 were read in PostHog Error tracking, project Oceens-Fork: `StaleDataError`
+  (issue `01a2a913-ac4e-71a3-b6e7-9965abc7dd19`) and `ConnectTimeout` (issue
+  `01a2a8b0-208b-7341-8f3b-2f928dfd65df`), both tagged `environment` `staging`, with
+  screenshots, in the Error Ledger's
+  [Fix proved after deploy](docs/error-ledger.md#fix-proved-after-deploy).
 
 What was read from the code and the pull requests, and what is left to do with it, is in
 [docs/error-ledger.md](docs/error-ledger.md): the ranking query, two defects left for later,
@@ -810,7 +813,7 @@ then deploys staging's image to **production**, a second app.
   the app, sets the app to the new image, then requests `/dev/login` until it answers
   `200` with an `X-Oceens-Revision` header equal to the deployed commit (the previous
   container answers `200` too, with the previous commit). If it has not after 700 s, the job
-  fails ([`action.yml`](.github/actions/deploy-to-app-service/action.yml) lines 109-135).
+  fails ([`action.yml`](.github/actions/deploy-to-app-service/action.yml) lines 122-148).
 
 The image starts one process, `oceens`. `launch.sh` started two, the website and
 `oceens-summaries`, so the deploy sets `RUN_SUMMARIES_DAEMON=1` and the website starts the
@@ -827,14 +830,36 @@ never in a committed file, and none takes its value from `.env.example`:
 | `DEV_LOGIN_KEY` | secret | Key asked by the dev sign-in |
 | `MISTRAL_API_KEY` | secret | Key of the default LLM provider |
 | `POSTHOG_PROJECT_TOKEN` | secret | Token of the PostHog project the app reports to ([production signals](#production-signals-posthog-c3)) |
+| `DEFAULT_PROVIDER_BASE_URL` | secret, **`production` only** | Base URL of the default LLM provider on production: the URL the instructor gave (Lab 3, step 6), ending in `/oceens/<token>/v1`. A secret because the URL carries a token |
 
 A job stops before it builds or deploys if one of them is missing. Every deploy also writes
 `AUTH_MODE=dev`: both apps hold generated data and no real users, so they sign in through the
 [dev sign-in](#dev-sign-in), each guarded by its own `DEV_LOGIN_KEY`. That is the one exception
 to the `AUTH_MODE` line of the [deployment checklist](#deployment-checklist). The default
-LLM provider is seeded under its usual name, "Ollama EPF", but pointing at Mistral
-(`DEFAULT_PROVIDER_API_TYPE=openai`, `DEFAULT_PROVIDER_BASE_URL=https://api.mistral.ai/v1`,
-`DEFAULT_PROVIDER_MODEL=ministral-14b-latest`, `DEFAULT_PROVIDER_KEY_ENV=MISTRAL_API_KEY`).
+LLM provider is seeded under its usual name, "Ollama EPF", with
+`DEFAULT_PROVIDER_API_TYPE=openai`, `DEFAULT_PROVIDER_MODEL=ministral-14b-latest` and
+`DEFAULT_PROVIDER_KEY_ENV=MISTRAL_API_KEY` in both environments. Its base URL is the one
+setting that differs, passed to the deploy action as `default-provider-base-url`:
+
+- **Staging** calls Mistral directly, `https://api.mistral.ai/v1`, written in
+  `architecture.yml`. It never receives the instructor's URL.
+- **Production** calls the URL the instructor gave, read from the `production` Environment's
+  `DEFAULT_PROVIDER_BASE_URL` secret by `promote.yml`. That URL relays the same
+  `MISTRAL_API_KEY` and never stores it. The Promotion stops before deploying if the secret
+  is missing, and the action refuses an empty URL.
+
+[`tests/test_production_provider_url.py`](tests/test_production_provider_url.py) reads the
+three files and checks both sides, and that the action writes no URL of its own.
+
+To set the secret (the value is the URL from the instructor's Teams message; `gh` asks for
+it, so it never lands in the shell history):
+
+```bash
+gh secret set DEFAULT_PROVIDER_BASE_URL --env production --repo ENISSAY39/OceENS_fork
+```
+
+The next Promotion writes it to production's app; then test the "Ollama EPF" row in
+`/backend/providers` on production.
 
 ### Promotion to production
 
@@ -851,6 +876,10 @@ Production is deployed only by the `promote` workflow, which is started by hand
 - **How.** `promote to production` deploys that image tag through
   `.github/actions/deploy-to-app-service`, the steps `deploy to staging` runs, with the
   `production` Environment's app and secrets.
+- **Where.** [`production.json`](production.json), at the root of the default branch, names
+  production's address and nothing else, as Lab 3 step 6 asks:
+  `https://oceens-frok-yassine-production.azurewebsites.net` (the app's name has the typo
+  `frok`).
 
 If no push run has a `deploy to staging` that passed, the Promotion fails and production
 keeps its image.
@@ -898,7 +927,7 @@ changes, and has not run since.
      layer ([`Dockerfile`](Dockerfile) lines 44-45), and the staging deploy builds with
      `--build-arg "OCEENS_REVISION=$GITHUB_SHA"`
      ([`architecture.yml`](.github/workflows/architecture.yml) line 87). The wait
-     ([`action.yml`](.github/actions/deploy-to-app-service/action.yml) lines 109-135) now
+     ([`action.yml`](.github/actions/deploy-to-app-service/action.yml) lines 122-148) now
      ends only on a `200` whose header names the commit of the image it set, read from the
      image's tag (line 116): `GITHUB_SHA` for staging, the commit of staging's last green run
      for the Promotion, whose own `GITHUB_SHA` is whatever the default branch holds when it
@@ -931,7 +960,7 @@ changes, and has not run since.
      its log that it waits on the commit it promotes.
 2. **The summaries daemon is not exercised in CI** ([`EPF-MDE/OceENS#135`](https://github.com/EPF-MDE/OceENS/issues/135)).
    **Closed for the app, open for the image.** The image starts one process, and the daemon
-   starts only because every deploy writes `RUN_SUMMARIES_DAEMON=1` (`action.yml` line 70).
+   starts only because every deploy writes `RUN_SUMMARIES_DAEMON=1` (`action.yml` line 83).
    #135 is this failure mode: run from the image, no summary was written and nothing said so.
    - **What closes it for the app.**
      [`tests/test_summaries_daemon.py`](tests/test_summaries_daemon.py) seeds a database in
@@ -986,7 +1015,7 @@ changes, and has not run since.
      change and was not edited by it; what has not run is the Promotion against runs
      produced by the new staging condition. **TODO:** the same Promotion run as for gap 1.
 5. **The 700 s limit is not measured on this plan. Open.** The limit (`action.yml` lines
-   106-108 and 117) is the one upstream measured on its own plan (`EPF-MDE/OceENS#169`). Here
+   119-121 and 130) is the one upstream measured on its own plan (`EPF-MDE/OceENS#169`). Here
    the longest wait seen is 109 s, the first wait on the revision (run `48810976786`, gap 1
    above); the one before it was 77 s, production's first deploy. So 700 s is about six
    times the slowest of two slow waits. One sample is not a measure, and it was not a cold
