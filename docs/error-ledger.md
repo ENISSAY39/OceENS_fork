@@ -7,8 +7,9 @@ in the repository, so that its structure can be read and reviewed here.
 **Status: skeleton.** No production signal has been read yet: production runs commit
 `7291905`, deployed on 13 October 2026, three days before the PostHog wiring was merged (see
 [Production signals](../README.md#production-signals-posthog-c3)). No production row below
-comes from PostHog, and none is invented. The only rows read so far come from staging, on 24
-December 2026: the before of #22 ([Fix proved after deploy](#fix-proved-after-deploy)).
+comes from PostHog, and none is invented. What was read so far comes from staging, on 24
+December 2026: a log line for signal 2, and the before of #22
+([Fix proved after deploy](#fix-proved-after-deploy)).
 
 - TODO(ledger issue): open the Error Ledger as a sub-issue of the Design Document and link it
   here. This file does not replace it, and nothing has been opened on GitHub from here.
@@ -256,8 +257,9 @@ A signal is **missing** when something went wrong and nothing said so, and **mis
 it said something other than what was true. Each case gives what was seen, what was actually
 happening, how it was found, and the commit or PR that closed the gap, or why it stays open.
 Cases 1 to 3 come from the code, the pull requests and the logs; **none of them was observed
-as a PostHog row**. Case 4 comes from the first rows read, on staging, for #22. TODO: add each
-case a production row misleads once rows exist.
+as a PostHog row**. Since then, two things were read in PostHog, both on staging on 24 December
+2026: a log line showing that case 2 now reads right, and the rows of #22's before, from which
+case 4 comes. TODO: add each case a production row misleads once rows exist.
 
 ### 1. Caught exceptions were invisible (missing)
 
@@ -313,11 +315,13 @@ case a production row misleads once rows exist.
 - **How it was found.** Neither from the interface nor from PostHog: with `az webapp log
   tail`, in the app's log stream.
 
-  > TODO(utilisateur): date = ?, environnement = ?, ligne de log = ?
-
-  Whether PostHog could have shown it depends on that date: the provider test reports what it
-  catches only since `a701c70` (PR #16, 17 October 2026). From then on, the `HTTPError` it
-  sends carries "401 Client Error: Unauthorized" in its message.
+  **Date, environment and log line: not kept.** The log stream was read live and not saved,
+  and the staging logs that can still be downloaded start on 12 December 2026. The 401 seen
+  on staging on 11 December at 15:08 is not this case: it came from a dev login key left out
+  on `/dev/login`, not from a provider. So whether PostHog could have shown it is not known
+  either: the provider test reports what it catches only since `a701c70` (PR #16, 17 October
+  2026), and from then on the `HTTPError` it sends carries "401 Client Error: Unauthorized"
+  in its message.
 - **Closed by.** Commit `821b5c6`, merged in [PR #32](https://github.com/ENISSAY39/OceENS_fork/pull/32). The
   test now catches `HTTPError` before `RequestException`
   ([`providers.py`](../src/oceens/routers/llm/providers.py) lines 441-457). A 401 or 403
@@ -328,6 +332,29 @@ case a production row misleads once rows exist.
   "Serveur injoignable". Tests: [`tests/test_provider_test_route.py`](../tests/test_provider_test_route.py);
   the 401 and 500 tests fail on `f2b04b7` with "Serveur injoignable", the unreachable one
   passes on both.
+- **Seen since the fix.** On 24 December 2026 on staging (deploy of `d49d780`), the Mistral
+  key answered **HTTP 402** "You need a subscription to access this API". It was read right in
+  both places, and neither says "Serveur injoignable":
+  - `/backend/providers`, under the provider: "Crédit ou quota épuisé chez le fournisseur : la clé est valide
+    mais le compte ne peut plus générer. […] (fournisseur Ollama EPF, modèle
+    ministral-14b-latest, HTTP 402)"
+    ([`evidence/c3f-provider-402-staging.png`](evidence/c3f-provider-402-staging.png));
+  - **PostHog Logs**, project Oceens-Fork, at level Warn: the click on **Tester**, logged by
+    the route `GET /backend/providers/1/test` three seconds after the `/dev/login` that
+    opened the session
+    ([`evidence/c3f-posthog-logs-402-staging.png`](evidence/c3f-posthog-logs-402-staging.png)):
+
+    ```text
+    2026-12-24 13:27:09.461  Ping fournisseur Ollama EPF (quota) : ⚠️ Crédit ou quota épuisé chez le fournisseur : la clé est valide mais le compte ne peut plus générer. Rechargez le compte ou choisissez un autre fournisseur. (fournisseur Ollama EPF, modèle ministral-14b-latest, HTTP 402) Détail : You need a subscription to access this API.
+    ```
+
+    The time is UTC (14:27 in Paris), and the same click is in the container log with
+    `GET /backend/providers/1/test HTTP/1.1" 200 OK` right after it (the route answers 200
+    with `"ok": false`, so the status line alone says nothing). So this signal now reaches
+    PostHog without `az webapp log tail`. The line comes from the last step of the test, the
+    generation ping (`ping_generation`), which named HTTP statuses before `821b5c6` too: it
+    shows the signal reading right, not the fix itself. The 401 on the model listing, which
+    `821b5c6` changed, is shown by the tests above only.
 - **Found on the way, left.** The French messages already in `providers.py` are stored
   double-encoded (already in `0da8b48`, the file's first commit under that path), so the ping's "Clé d'API refusée" reaches the browser as
   "ClÃ© d'API refusÃ©e" (as do "Non authentifiÃ©." and "AccÃ¨s refusÃ©."). The two messages
