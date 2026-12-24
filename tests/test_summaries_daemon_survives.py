@@ -12,7 +12,6 @@ aucun appel réseau, aucun coût. La boucle s'arrête quand la file est vide (au
 premier `time.sleep`).
 """
 
-import logging
 from types import SimpleNamespace
 
 import pytest
@@ -32,8 +31,12 @@ SURVEY_ID = 42
 ANSWER = "Synthèse du faux fournisseur"
 
 
-class QueueEmpty(Exception):
-    """Levée au premier `time.sleep` : la file est vide, la boucle a fini."""
+class QueueEmpty(BaseException):
+    """Levée au premier `time.sleep` : la file est vide, la boucle a fini.
+
+    `BaseException`, comme `KeyboardInterrupt` : ni le filet du daemon ni
+    PostHog ne la prennent pour une erreur.
+    """
 
 
 @pytest.fixture
@@ -121,9 +124,14 @@ def test_a_row_deleted_while_it_is_written_is_dropped_and_the_next_one_is_writte
     monkeypatch.setattr(daemon, "ask_model", ask_model)
     turn_signals_on(monkeypatch, posthog_host)
 
-    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+    # Sur le logger du daemon lui-même : `uvicorn` ne propage pas toujours
+    # jusqu'à la racine, où caplog écoute par défaut.
+    daemon.logger.addHandler(caplog.handler)
+    try:
         with pytest.raises(QueueEmpty):
             daemon.main()
+    finally:
+        daemon.logger.removeHandler(caplog.handler)
 
     assert rows(engine) == {second: 200}, "la ligne supprimée est réécrite, ou la suivante n'est pas faite"
     assert len(calls) == 2

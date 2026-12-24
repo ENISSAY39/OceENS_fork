@@ -162,10 +162,10 @@ Both parts read the same window: the last 7 days.
 How to read the ranking here:
 
 - The daemon reports as `oceens-summaries`
-  ([`summaries_generator_daemon.py`](../src/oceens/summaries_generator_daemon.py) line 334), a
+  ([`summaries_generator_daemon.py`](../src/oceens/summaries_generator_daemon.py) line 335), a
   single identity, so every daemon error reaches **one user** however many programme managers
   wait on it. Its errors rank low by users reached; read its `survey_id` property instead (line
-  348). It serves no request, so its errors have no rate.
+  362). It serves no request, so its errors have no rate.
 - A request with no signed-in user has no email to report, so it reaches nobody by name
   ([`main.py`](../src/oceens/main.py) lines 187-188).
 - Requests nobody made by hand count too: the deploy's wait polls `/dev/login`
@@ -303,6 +303,6 @@ row**, because none has been read. TODO: add each case a PostHog row misleads on
 | What was seen | What it suggested | What was actually happening | How it was found | Closed by, or why open |
 |---------------|-------------------|-----------------------------|------------------|------------------------|
 | No row from production | Production has no errors | Production runs an image built before the wiring: nothing could be sent. "No row" means "not wired" until a Promotion ships it. | Comparing the only Promotion, run 38384524251 (commit `7291905`, 13 October), with the merge of [PR #15](https://github.com/ENISSAY39/OceENS_fork/pull/15) on 16 October | Open: nothing to fix in the code; it closes with the next Promotion. |
-| A daemon error with one user reached | A minor error | The daemon's identity is one distinct user, `oceens-summaries`: its errors are counted in surveys, not users. | Reading `summaries_generator_daemon.py` lines 332-334 | Open by design: the daemon has one identity. The ranking reads its `survey_id` instead ([Ranking query](#ranking-query)). |
+| A daemon error with one user reached | A minor error | The daemon's identity is one distinct user, `oceens-summaries`: its errors are counted in surveys, not users. | Reading `summaries_generator_daemon.py` lines 333-335 | Open by design: the daemon has one identity. The ranking reads its `survey_id` instead ([Ranking query](#ranking-query)). |
 | An error in Error tracking for `delete_survey` | The user was told it failed | The user was told it succeeded, and the survey is still there. | Reading the code while reporting the caught exceptions ([PR #16](https://github.com/ENISSAY39/OceENS_fork/pull/16), "Left as found") | Open: defect 1 in [Left for later](#left-for-later), with its trigger. `surveys.py` lines 759 and 773-774. |
 | The deploy's `/dev/login` answers 200, 0 to 1 s after the image is set (all 9 staging deploys read) | The new revision is up | The wait cannot tell which revision answers, and a previous container may still be serving. Not a PostHog signal, but the same kind of mistake. | Reading the logs of the 9 staging deploys | Closed for staging by #30: the app names its commit (`tests/test_revision.py`) and the wait compares it; first run of it, `48810976786`. Open for the Promotion, which has not run since ([README, What the pipeline does not catch](../README.md#what-the-pipeline-does-not-catch-c2f)). |
