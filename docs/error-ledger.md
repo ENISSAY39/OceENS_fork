@@ -6,8 +6,10 @@ in the repository, so that its structure can be read and reviewed here.
 
 **Status: skeleton.** No production signal has been read yet: production runs commit
 `7291905`, deployed on 13 October 2026, three days before the PostHog wiring was merged (see
-[Production signals](../README.md#production-signals-posthog-c3)). No row below comes from
-PostHog, and none is invented.
+[Production signals](../README.md#production-signals-posthog-c3)). No production row below
+comes from PostHog, and none is invented. What was read so far comes from staging, on 24
+December 2026: a log line for signal 2, and the before of #22
+([Fix proved after deploy](#fix-proved-after-deploy)).
 
 - TODO(ledger issue): open the Error Ledger as a sub-issue of the Design Document and link it
   here. This file does not replace it, and nothing has been opened on GitHub from here.
@@ -162,10 +164,10 @@ Both parts read the same window: the last 7 days.
 How to read the ranking here:
 
 - The daemon reports as `oceens-summaries`
-  ([`summaries_generator_daemon.py`](../src/oceens/summaries_generator_daemon.py) line 334), a
+  ([`summaries_generator_daemon.py`](../src/oceens/summaries_generator_daemon.py) line 335), a
   single identity, so every daemon error reaches **one user** however many programme managers
   wait on it. Its errors rank low by users reached; read its `survey_id` property instead (line
-  348). It serves no request, so its errors have no rate.
+  362). It serves no request, so its errors have no rate.
 - A request with no signed-in user has no email to report, so it reaches nobody by name
   ([`main.py`](../src/oceens/main.py) lines 187-188).
 - Requests nobody made by hand count too: the deploy's wait polls `/dev/login`
@@ -217,17 +219,47 @@ fix has been through one yet. Production has not been promoted since 13 October 
 
 | Error (ledger row) | Fix commit | Deployed to staging by run | Promoted by run | Rows before | Rows after | Proved? |
 |--------------------|------------|----------------------------|-----------------|-------------|------------|---------|
-| TODO | TODO | TODO | TODO | TODO | TODO | not yet |
+| Summaries daemon stops on a row deleted mid-write (`StaleDataError`, then `PendingRollbackError`; #22, upstream EPF-MDE/OceENS#157). | [PR #47](https://github.com/ENISSAY39/OceENS_fork/pull/47), not merged | not yet | not yet | **Staging only**, read 24 December 2026 ~16:10 UTC: issue `PendingRollbackError` (id `01a2a8b0-2089-7173-9ebf-486a8a8a6824`), caused by `StaleDataError`, caused by `ConnectTimeout`; 1 exception, 1 user (the daemon's identity), 1 survey (`survey_id` 4), first and last seen 24 December ~15:34 UTC, `environment` `staging`. Screenshots: [stack](evidence/c3e-before-pendingrollback-stacktrace.png), [properties](evidence/c3e-before-pendingrollback-properties.png), [issue list](evidence/c3e-before-error-tracking-list.png). Reproduction below. No production row: production runs `7291905`. | not yet | not yet |
+
+**#22 before, on staging** (revision `5c6874b`, 24 December 2026, times UTC). No LLM was
+called: the summaries used a fake provider, "Faux fournisseur", whose base URL
+`http://example.com:81/v1` drops connections, so the daemon's model check (`GET /v1/models`)
+waits for its 30 s connect timeout; its key is a staging-only setting, `LLM_FAKE_API_KEY`. A
+first try with `http://10.255.255.1/v1` did not reproduce: from Azure that address is refused at
+once, so all 85 rows failed in 9 s, before the deletion (issue `ConnectionError`, 85
+exceptions, ~15:11).
+
+1. 15:32:37: summaries generated for survey 4, 85 rows.
+2. 15:33:24: `POST /api/surveys/4/destroy-summaries`, while the daemon waits in `check_model`.
+3. 15:34:02-03: the check fails, the daemon writes the failure to the deleted row, and dies
+   (container log, `az webapp log tail`):
+
+   ```text
+   15:34:02.55 ERROR:     Vérification du modèle faux-modele impossible chez Faux fournisseur
+   15:34:03.69 sqlalchemy.orm.exc.StaleDataError: UPDATE statement on table 'summaries' expected to update 1 row(s); 0 were matched.
+   15:34:03.73 sqlalchemy.exc.PendingRollbackError: This Session's transaction has been rolled back due to a previous exception during flush. [...]
+   ```
+
+   `StaleDataError` comes from `finish_summary` (line 130), called by `process_summary` (line
+   207) from `main` (line 350); the safety net then reads `summary_row.summary_id` (line 358) on
+   that session, which raises `PendingRollbackError` out of `main()`
+   ([`summaries_generator_daemon.py` at `5c6874b`](https://github.com/ENISSAY39/OceENS_fork/blob/5c6874b/src/oceens/summaries_generator_daemon.py#L347-L367)).
+   The entry point's `sys.exit(main())` ends the process, and nothing restarts it: `main.py`
+   starts it with a bare `Popen` ([`main.py`](../src/oceens/main.py) line 86).
+4. 15:35:32: summaries generated again for survey 4. At 15:38:02 the dashboard still read
+   "Génération des résumés en cours : 0/85, il reste environ 31 min (0 en échec)", and the daemon
+   had written no line since 15:34:03 (case 4 of
+   [Signals that were missing or misled](#signals-that-were-missing-or-misled)).
 
 ## Signals that were missing or misled
 
 A signal is **missing** when something went wrong and nothing said so, and **misleading** when
 it said something other than what was true. Each case gives what was seen, what was actually
 happening, how it was found, and the commit or PR that closed the gap, or why it stays open.
-They come from the code, the pull requests and the logs; **none was observed as a PostHog
-row**, because none has been read. The one PostHog line read so far (case 2, 24 December
-2026) shows a signal that now reads right. TODO: add each case a PostHog row misleads once
-rows exist.
+Cases 1 to 3 come from the code, the pull requests and the logs; **none of them was observed
+as a PostHog row**. Since then, two things were read in PostHog, both on staging on 24 December
+2026: a log line showing that case 2 now reads right, and the rows of #22's before, from which
+case 4 comes. TODO: add each case a production row misleads once rows exist.
 
 ### 1. Caught exceptions were invisible (missing)
 
@@ -251,8 +283,11 @@ rows exist.
   - [PR #16](https://github.com/ENISSAY39/OceENS_fork/pull/16), merged 17 October 2026, 20
     sites: `a701c70` (the provider test), `f5164dd` (the survey, template, student, user and
     summary routes) and `c4d22f6` (the survey-deletion helper).
-- **Still open.** That one of them arrives: no `$exception` from staging is shown yet
-  ([README, Production signals](../README.md#production-signals-posthog-c3), TODO(evidence)).
+- **Still open.** That one of them arrives on production. On staging, they arrived on 24
+  December 2026: `ConnectTimeout` and `ConnectionError` (85) from the daemon's model check, and
+  `ConnectTimeout` from the provider test
+  ([screenshot](evidence/c3e-before-error-tracking-list.png)). The README's TODO(evidence)
+  ([Production signals](../README.md#production-signals-posthog-c3)) is not updated here.
 
 ### 2. "Serveur injoignable" for a provider that had answered (misleading)
 
@@ -330,6 +365,38 @@ rows exist.
 | What was seen | What it suggested | What was actually happening | How it was found | Closed by, or why open |
 |---------------|-------------------|-----------------------------|------------------|------------------------|
 | No row from production | Production has no errors | Production runs an image built before the wiring: nothing could be sent. "No row" means "not wired" until a Promotion ships it. | Comparing the only Promotion, run 38384524251 (commit `7291905`, 13 October), with the merge of [PR #15](https://github.com/ENISSAY39/OceENS_fork/pull/15) on 16 October | Open: nothing to fix in the code; it closes with the next Promotion. |
-| A daemon error with one user reached | A minor error | The daemon's identity is one distinct user, `oceens-summaries`: its errors are counted in surveys, not users. | Reading `summaries_generator_daemon.py` lines 332-334 | Open by design: the daemon has one identity. The ranking reads its `survey_id` instead ([Ranking query](#ranking-query)). |
+| A daemon error with one user reached | A minor error | The daemon's identity is one distinct user, `oceens-summaries`: its errors are counted in surveys, not users. | Reading `summaries_generator_daemon.py` lines 333-335 | Open by design: the daemon has one identity. The ranking reads its `survey_id` instead ([Ranking query](#ranking-query)). |
 | An error in Error tracking for `delete_survey` | The user was told it failed | The user was told it succeeded, and the survey is still there. | Reading the code while reporting the caught exceptions ([PR #16](https://github.com/ENISSAY39/OceENS_fork/pull/16), "Left as found") | Open: defect 1 in [Left for later](#left-for-later), with its trigger. `surveys.py` lines 759 and 773-774. |
 | The deploy's `/dev/login` answers 200, 0 to 1 s after the image is set (all 9 staging deploys read) | The new revision is up | The wait cannot tell which revision answers, and a previous container may still be serving. Not a PostHog signal, but the same kind of mistake. | Reading the logs of the 9 staging deploys | Closed for staging by #30: the app names its commit (`tests/test_revision.py`) and the wait compares it; first run of it, `48810976786`. Open for the Promotion, which has not run since ([README, What the pipeline does not catch](../README.md#what-the-pipeline-does-not-catch-c2f)). |
+
+### 4. A dead daemon: absent from Logs (missing), and a progress that still counts down (misleading)
+
+Seen on staging on 24 December 2026, while reproducing #22
+([Fix proved after deploy](#fix-proved-after-deploy)); times UTC.
+
+- **(a) Missing: the daemon's death is not in PostHog Logs.** The dying daemon's only lines
+  there are "Daemon de synthèses démarré." (15:29:31) and the `Vérification du modèle …` ERROR
+  (15:34:02.5); nothing says it stopped. The exception that ended it at 15:34:03 is uncaught:
+  Python writes it to stderr through `sys.excepthook`, not through `logging`, so the
+  OpenTelemetry log handler never gets it. It reaches Error tracking only because it leaves
+  `production_signals.context()`, which sends any exception leaving it
+  ([`production_signals.py`](../src/oceens/core/production_signals.py) lines 153-170). Found by
+  comparing Logs with the container log, which has the traceback. 6 log batches also failed to
+  export that afternoon (read timeout to the PostHog host); which lines they held is not known.
+  **Open.** It closes when the daemon logs the exception before it exits (a `logger.exception`
+  around the loop of `main()`, or a `sys.excepthook` that logs). PR #47 does not do it: it keeps
+  the daemon alive in this case, but an exception leaving `main()` for another reason, for
+  example from the queue's `select`, outside the `try`, still skips `logging`.
+- **(b) Misleading: the dashboard counts down for a dead daemon.** At 15:38:02 it read
+  "Génération des résumés en cours : 0/85, il reste environ 31 min (0 en échec)", though no
+  daemon had run since 15:34:03. The estimate is the queue's pending rows times 22 s (85 × 22 s
+  ≈ 31 min, [`summary_progress/_progress.py`](../src/oceens/summary_progress/_progress.py) lines
+  48-55): it reads the `summaries` table only, and nothing tells it whether a daemon consumes
+  it. There is no heartbeat, and `main.py` keeps the `Popen` (line 86) only to stop it at
+  shutdown (lines 155-161). Found in the container log: no daemon line after 15:34:03.
+  **Partly closed by [PR #47](https://github.com/ENISSAY39/OceENS_fork/pull/47), once merged**:
+  in this case the daemon drops the deleted row and goes on
+  ([`tests/test_summaries_daemon_survives.py`](../tests/test_summaries_daemon_survives.py)).
+  **Open** for a daemon that dies for any other reason: the estimate keeps running with nothing
+  consuming the queue. Restarting the daemon, or showing that it is gone, is out of scope of
+  EPF-MDE/OceENS#157.

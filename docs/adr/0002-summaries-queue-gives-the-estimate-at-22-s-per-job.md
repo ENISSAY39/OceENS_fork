@@ -7,7 +7,7 @@ status: accepted
 A survey's **estimated time left** is every pending job in the whole **summaries queue**, from
 every survey, × a fixed 22 s, and not that survey's own jobs, nor a duration learned at run
 time. The summaries daemon takes the first pending row with no ordering by survey
-([`summaries_generator_daemon.py:339-341`](../../src/oceens/summaries_generator_daemon.py#L339-L341)),
+([`summaries_generator_daemon.py:345-350`](../../src/oceens/summaries_generator_daemon.py#L345-L350)),
 so nothing promises a survey that its jobs come before another's; 22 s is the mean of the
 10 successful jobs measured on 25/09/2026
 ([`design-document-v1.md:34`](../../issue-107-measurements/design-document-v1.md),
@@ -25,7 +25,7 @@ database, or that mean goes above 24.2 s.**
 
 - **"Exactly one".** 1 is the code's own number: one process runs the loop, and nothing
   claims a row before it is finished (`http_status` only leaves 0 in `finish_summary`,
-  [`summaries_generator_daemon.py:120-130`](../../src/oceens/summaries_generator_daemon.py#L120-L130)).
+  [`summaries_generator_daemon.py:121-131`](../../src/oceens/summaries_generator_daemon.py#L121-L131)).
   A second daemon would read the same `.first()` row as the first one.
 - **24.2 s is 22 s + 10 %.** The 10 % is a tolerance chosen here, **not measured**. It is
   anchored on the gap the Design Document already judged worth correcting: multiplying by
@@ -90,9 +90,9 @@ over-announced while later surveys wait behind it, since it is told about the wh
   Testing the condition: read the last 10 rows at `http_status = 200` whose `metadata_text`
   has an "en *X*s", and average *X*. Durations under 0.05 s are not written (line 234).
 - **The same sentence is logged** by the daemon, "Synthèse *id* : *metadata_text*"
-  ([`summaries_generator_daemon.py:294-295`](../../src/oceens/summaries_generator_daemon.py#L294-L295)),
+  ([`summaries_generator_daemon.py:295-296`](../../src/oceens/summaries_generator_daemon.py#L295-L296)),
   and sent to PostHog Logs under `oceens-summaries` when `POSTHOG_*` are set
-  ([lines 319-323](../../src/oceens/summaries_generator_daemon.py#L319-L323); the deploy
+  ([lines 320-324](../../src/oceens/summaries_generator_daemon.py#L320-L324); the deploy
   writes them, [`action.yml:75-80`](../../.github/actions/deploy-to-app-service/action.yml#L75-L80)).
 - **On the deployed fork, the log is the only one of the two that can be read.** The SQLite
   file stays on the container's own disk and is seeded again at every start
@@ -105,11 +105,11 @@ over-announced while later surveys wait behind it, since it is told about the wh
   successful job, so 22 s is still not measured on `ministral-14b-latest`
   (ENISSAY39/OceENS_fork#39).
 - **A second daemon** shows as the line "Synthèse *id* : *n* verbatims, modèle …"
-  ([lines 243-249](../../src/oceens/summaries_generator_daemon.py#L243-L249)) logged twice
+  ([lines 244-250](../../src/oceens/summaries_generator_daemon.py#L244-L250)) logged twice
   for the same `summary_id` within one job's duration.
 - **A dead daemon** shows only as an absence: rows at `http_status = 0` and no new log line
   from `oceens-summaries` for longer than the 120 s cap plus the 30 s poll
-  ([lines 51, 53](../../src/oceens/summaries_generator_daemon.py#L51-L53)).
+  ([lines 52, 54](../../src/oceens/summaries_generator_daemon.py#L52-L54)).
 
 **Signals that are missing (TODO):** nothing compares the announced estimate with the real
 delay, and nothing alerts on any of the above. `summaries` has no column for when a job was

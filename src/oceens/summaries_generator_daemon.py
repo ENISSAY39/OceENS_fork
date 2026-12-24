@@ -28,6 +28,7 @@ import time
 from dotenv import load_dotenv
 from markdown_it import MarkdownIt
 from requests.exceptions import RequestException
+from sqlalchemy.orm.exc import StaleDataError
 from sqlmodel import Session, select
 
 from oceens.core import production_signals
@@ -309,7 +310,7 @@ def main():
 
     Tant qu'il y a une ligne à http_status=0, on la traite ; sinon on attend
     POLL_INTERVAL_SECONDS avant de re-vérifier. Toute exception inattendue est
-    rattrapée pour ne jamais arrêter le daemon ni bloquer une ligne.
+    rattrapée pour ne jamais arrêter le daemon ni bloquer la file.
     """
     logging.basicConfig(
         level=logging.INFO,
@@ -334,15 +335,28 @@ def main():
     with production_signals.context(identity="oceens-summaries"):
         logger.info("Daemon de synthèses démarré.")
 
+        # Lignes dont même l'écriture de l'échec a raté. Elles restent à 0 pour
+        # le prochain démarrage, mais ce processus ne les reprend plus : sinon
+        # il les rappellerait sans fin, un appel au fournisseur par tour.
+        skipped_ids = set()
+
         while True:
             with Session(engine) as session:
                 summary_row = session.exec(
-                    select(Summary).where(Summary.http_status == 0)
+                    select(Summary).where(
+                        Summary.http_status == 0,
+                        Summary.summary_id.not_in(skipped_ids),
+                    )
                 ).first()
 
                 if not summary_row:
                     time.sleep(POLL_INTERVAL_SECONDS)
                     continue
+
+                # Lu avant le traitement : après un échec d'écriture, lire un
+                # attribut de la ligne relance une requête sur une session à
+                # annuler, et lève `PendingRollbackError` (EPF-MDE/OceENS#157).
+                summary_id = summary_row.summary_id
 
                 # Le sondage traité, sur tout ce qui est envoyé pendant ce temps.
                 with production_signals.context(survey_id=summary_row.survey_id):
@@ -350,21 +364,40 @@ def main():
                         process_summary(
                             session, summary_row, http_session, md, checked_models
                         )
+                    except StaleDataError as error:
+                        # La ligne a été supprimée pendant sa génération
+                        # (`destroy-summaries`) : abandonnée, jamais réécrite.
+                        logger.warning(
+                            "Synthèse %s supprimée pendant sa génération : abandonnée.",
+                            summary_id,
+                        )
+                        production_signals.report_caught_exception(error)
+                        session.rollback()
                     except Exception as error:
                         # Filet de sécurité : une exception inattendue ne doit ni
                         # arrêter le daemon, ni laisser la ligne bloquée à 0.
                         logger.exception(
-                            "Erreur inattendue sur la synthèse %s",
-                            summary_row.summary_id,
+                            "Erreur inattendue sur la synthèse %s", summary_id
                         )
                         production_signals.report_caught_exception(error)
                         session.rollback()
-                        finish_summary(
-                            session,
-                            summary_row,
-                            STATUS_CONFIG_ERROR,
-                            metadata_text="Erreur interne pendant la génération.",
-                        )
+                        try:
+                            finish_summary(
+                                session,
+                                summary_row,
+                                STATUS_CONFIG_ERROR,
+                                metadata_text="Erreur interne pendant la génération.",
+                            )
+                        except Exception as write_error:
+                            # Le filet lui-même ne doit pas arrêter le daemon.
+                            logger.exception(
+                                "Synthèse %s : échec impossible à écrire, laissée "
+                                "en attente jusqu'au prochain démarrage",
+                                summary_id,
+                            )
+                            production_signals.report_caught_exception(write_error)
+                            session.rollback()
+                            skipped_ids.add(summary_id)
 
 
 if __name__ == "__main__":
