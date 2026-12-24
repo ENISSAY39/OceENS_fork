@@ -94,6 +94,16 @@ over-announced while later surveys wait behind it, since it is told about the wh
   and sent to PostHog Logs under `oceens-summaries` when `POSTHOG_*` are set
   ([lines 319-323](../../src/oceens/summaries_generator_daemon.py#L319-L323); the deploy
   writes them, [`action.yml:75-80`](../../.github/actions/deploy-to-app-service/action.yml#L75-L80)).
+- **On the deployed fork, the log is the only one of the two that can be read.** The SQLite
+  file stays on the container's own disk and is seeded again at every start
+  ([`action.yml:45-46`](../../.github/actions/deploy-to-app-service/action.yml#L45-L46)),
+  and the image runs no SSH server, so the rows cannot be read from outside.
+  [`scripts/summary_job_durations.py`](../../scripts/summary_job_durations.py) reads the
+  sentence from the Docker logs that `az webapp log download` returns, and prints the last 10
+  durations, their mean, the factor mean/22 and whether the mean is above 24.2 s. Read on
+  24/12/2026 on staging: the Docker logs downloaded that day cover 22 to 24/12 and hold no
+  successful job, so 22 s is still not measured on `ministral-14b-latest`
+  (ENISSAY39/OceENS_fork#39).
 - **A second daemon** shows as the line "Synthèse *id* : *n* verbatims, modèle …"
   ([lines 243-249](../../src/oceens/summaries_generator_daemon.py#L243-L249)) logged twice
   for the same `summary_id` within one job's duration.
