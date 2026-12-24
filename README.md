@@ -1021,31 +1021,70 @@ and not made, what still floats, and the commands that measured the "now" line a
 
 ## Required checks (C2.c)
 
-The two checks of `.github/workflows/architecture.yml`, `architecture` and `test`, are meant
-to be required before anything is merged into the default branch. **That is not enforced
-today.**
+The two checks of `.github/workflows/architecture.yml`, `architecture` (job name at line 9)
+and `test` (line 19), are required before anything is merged into the default branch. Since
+24 December 2026 this is enforced by the repository ruleset `required-checks`, id `30419775`:
+<https://github.com/ENISSAY39/OceENS_fork/rules/30419775>.
 
-- **What happened.** [PR #12](https://github.com/ENISSAY39/OceENS_fork/pull/12), branch
-  `demo/broken-test`, commit `b30d3aa`, puts a duration back to 20 s so that `test` fails. On
-  2 October 2026 GitHub refused to merge it: ["the base branch policy prohibits the
-  merge"](https://github.com/ENISSAY39/OceENS_fork/pull/12#issuecomment-5955283664). The PR
-  names the ruleset that did it, `required-checks`. Its sibling, [PR
+- **What the ruleset says.** It targets the default branch (`~DEFAULT_BRANCH`), is `active`,
+  has no bypass actors, and holds three rules: the status checks `architecture` and `test`
+  must pass (both reported by the GitHub Actions app, `integration_id` 15368), no force-push
+  (`non_fast_forward`) and no deletion of the branch. It does not require a review: the owner
+  merges alone. Its JSON, from `gh api repos/ENISSAY39/OceENS_fork/rulesets/30419775` on
+  24 December 2026 (the `_links` field left out):
+
+  ```json
+  {"id":30419775,"name":"required-checks","target":"branch","source_type":"Repository",
+   "source":"ENISSAY39/OceENS_fork","enforcement":"active",
+   "conditions":{"ref_name":{"exclude":[],"include":["~DEFAULT_BRANCH"]}},
+   "rules":[{"type":"required_status_checks","parameters":{
+       "strict_required_status_checks_policy":false,"do_not_enforce_on_create":false,
+       "required_status_checks":[{"context":"architecture","integration_id":15368},
+                                 {"context":"test","integration_id":15368}]}},
+     {"type":"non_fast_forward"},{"type":"deletion"}],
+   "node_id":"RRS_lACqUmVwb3NpdG9yec5SrO59zgHQKz8",
+   "created_at":"2026-12-24T12:29:56.891+01:00","updated_at":"2026-12-24T12:29:56.949+01:00",
+   "bypass_actors":[],"current_user_can_bypass":"never"}
+  ```
+
+  The rules GitHub applies to the branch, as it reports them
+  (`gh api repos/ENISSAY39/OceENS_fork/rules/branches/course-2026-fallback-clean-bench`):
+  `required_status_checks`, `non_fast_forward` and `deletion`, all three from ruleset
+  `30419775`.
+- **What it does to a red pull request.** [PR #12](https://github.com/ENISSAY39/OceENS_fork/pull/12),
+  branch `demo/broken-test`, commit `b30d3aa`, puts a duration back to 20 s so that `test`
+  fails (runs 37024517566 and 37024777791; `architecture` passes in both). Before the ruleset,
+  GitHub reported it as `{"mergeStateStatus":"UNSTABLE","mergeable":"MERGEABLE"}`: it could
+  be merged. With the ruleset, on 24 December 2026:
+
+  ```text
+  $ gh pr view 12 -R ENISSAY39/OceENS_fork --json mergeStateStatus,mergeable
+  {"mergeStateStatus":"BLOCKED","mergeable":"MERGEABLE"}
+  ```
+
+  `mergeable` only says that the branch has no conflict; `BLOCKED` is the ruleset refusing
+  the merge. A green pull request is not affected: [PR #41](https://github.com/ENISSAY39/OceENS_fork/pull/41),
+  whose `architecture` and `test` pass, reports `{"mergeStateStatus":"CLEAN","mergeable":"MERGEABLE"}`
+  at the same time.
+- **History.** On 2 October 2026 GitHub had already refused PR #12: ["the base branch policy
+  prohibits the merge"](https://github.com/ENISSAY39/OceENS_fork/pull/12#issuecomment-5955283664),
+  under an earlier ruleset also named `required-checks`. That ruleset was later lost: issue
+  [#18](https://github.com/ENISSAY39/OceENS_fork/issues/18) records the rulesets API
+  returning `[]` on 11 December 2026 and the branch answering HTTP 404 "Branch not
+  protected"; `30419775` replaces it. Its sibling, [PR
   #7](https://github.com/ENISSAY39/OceENS_fork/pull/7), holds the red run of the architecture
-  check.
-- **What is true now.** The ruleset does not exist: the rulesets API of the fork
-  (`gh api repos/ENISSAY39/OceENS_fork/rulesets`) returns `[]`, the default branch has no
-  branch protection (HTTP 404, "Branch not protected"), and GitHub reports PR #12 as
-  mergeable with a merge state of `UNSTABLE`. A red check does not stop a merge today. The
-  refusal quoted above describes 2 October, not the present.
-- **What still stops a red commit from deploying, without any ruleset.** `deploy to staging`
+  check. Both are kept as evidence.
+- **What also stops a red commit from deploying.** `deploy to staging`
   `needs: [architecture, test]`
   ([`architecture.yml`](.github/workflows/architecture.yml) line 31), and the Promotion only
-  takes a run whose deploy to staging passed. A red commit can reach the default branch, but
-  neither staging nor production receives it.
-- **TODO(ruleset URL):** recreate the `required-checks` ruleset, requiring `architecture` and
-  `test` on the default branch, and put its URL here
-  (`https://github.com/ENISSAY39/OceENS_fork/rules/<id>`). Until then, do not read this
-  section as a protection that holds.
+  takes a run whose deploy to staging passed. So a red commit is stopped twice: the ruleset
+  keeps it out of the default branch, and the pipeline would not deploy it anyway.
+- **Screenshots.** The rulesets page is only visible to the owner, so two screenshots are in
+  [`docs/evidence/`](docs/evidence/README.md):
+  [`c2c-ruleset.png`](docs/evidence/c2c-ruleset.png) (the rulesets list, with
+  `required-checks` active) and [`c2c-pr12-blocked.png`](docs/evidence/c2c-pr12-blocked.png)
+  (the merge box of PR #12: `test` red, all four checks marked Required, the merge button
+  disabled).
 
 ---
 
