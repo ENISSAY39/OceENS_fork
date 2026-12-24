@@ -47,7 +47,7 @@ the C3 review's definition. The two course texts disagree, and this file does no
   propagate to the root logger (uvicorn's `LOGGING_CONFIG`), so it gets the handler itself
   ([`production_signals.py`](../src/oceens/core/production_signals.py) lines 104-109). Test:
   `test_each_request_line_of_uvicorn_access_reaches_posthog_logs`
-  ([`tests/test_production_signals.py`](../tests/test_production_signals.py) line 290). It
+  ([`tests/test_production_signals.py`](../tests/test_production_signals.py) line 291). It
   fails without the change (`assert [] == [...]`: no access line arrives) and passes with it.
 - **What one line carries.** Its body, as uvicorn writes it after each response
   (`uvicorn/protocols/http/h11_impl.py` lines 482-489, uvicorn 0.52.4):
