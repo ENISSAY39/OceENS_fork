@@ -36,18 +36,93 @@ database, or that mean goes above 24.2 s.**
   at a time and is shared with the GenAI course, and waiting for it counts inside the job
   ([`design-document-v1.md:74, 80`](../../issue-107-measurements/design-document-v1.md)); the
   slowest measured job took 58.3 s. Real surveys have more answers per job than the seed, so
-  the job duration (assumption B) is likely to be higher (line 33). And the deployed staging and production do not use the
-  measured model: they run `ministral-14b-latest` on Mistral
+  the job duration (assumption B) is likely to be higher (line 33). And a deploy does not set
+  the measured model: it configures staging and production for `ministral-14b-latest`
   ([`action.yml:85-86`](../../.github/actions/deploy-to-app-service/action.yml#L85-L86)),
-  while 22 s was measured on `gemma4:26b` on Ollama EPF. **Whether 22 s holds on the deployed
-  fork is not measured.**
+  while 22 s was measured on `gemma4:26b` on Ollama EPF. On staging, with a third model set by
+  hand, the mean was 99.8 s and the condition was broken
+  ([below](#measured-on-staging-25-december-2026)). **Whether 22 s holds on
+  `ministral-14b-latest`, so on production, is not measured.**
 - **What does not break it: the size of the queue.** The estimate counts the whole queue, so
   a third survey of 85 jobs raises it to 5 610 s and it is shown as it is
   ([`tests/test_summary_progress.py:55-66`](../../tests/test_summary_progress.py#L55-L66)).
   A long queue breaks requirement D (1 h 30), not the estimate: D holds without any estimate
-  up to 245 jobs in the queue at 22 s, and up to 45 jobs if every job hits the 120 s cap
-  ([`design-document-v1.md:56-60`](../../issue-107-measurements/design-document-v1.md)).
+  up to 245 jobs in the queue at 22 s, and up to 45 jobs if every job takes 120 s
+  ([`design-document-v1.md:56-60`](../../issue-107-measurements/design-document-v1.md)), which
+  is not the longest a job can take ([below](#120-s-is-not-a-cap-on-a-job)).
   Beyond that, the estimate is what keeps D, which is why its own limits are recorded here.
+
+## Measured on staging, 25 December 2026
+
+**The mean of the last 10 successful jobs was 99.8 s, above 24.2 s: the estimate was short by a
+factor 4.54.** Staging ran commit `19d5035`, with `nvidia/nemotron-3.5-lightning:free` through
+OpenRouter (provider type `openai`) configured by hand. The survey was "Majeure Design
+Industriel Durable 5A", 85 jobs. The first 10 jobs all succeeded; the other 75 were still
+pending when the log was read. Output of
+[`scripts/summary_job_durations.py`](../../scripts/summary_job_durations.py) on staging's
+Docker logs, times in UTC:
+
+```
+The last 10 of 10 successful jobs:
+  summary 1  nvidia/nemotron-3.5-lightning:free  25/12/2026 16:09  58.7 s
+  summary 2  nvidia/nemotron-3.5-lightning:free  25/12/2026 16:10  79.9 s
+  summary 3  nvidia/nemotron-3.5-lightning:free  25/12/2026 16:11  87.1 s
+  summary 4  nvidia/nemotron-3.5-lightning:free  25/12/2026 16:13  190.1 s
+  summary 5  nvidia/nemotron-3.5-lightning:free  25/12/2026 16:16  71.1 s
+  summary 6  nvidia/nemotron-3.5-lightning:free  25/12/2026 16:17  67.3 s
+  summary 7  nvidia/nemotron-3.5-lightning:free  25/12/2026 16:18  237.0 s
+  summary 8  nvidia/nemotron-3.5-lightning:free  25/12/2026 16:22  72.8 s
+  summary 9  nvidia/nemotron-3.5-lightning:free  25/12/2026 16:23  58.2 s
+  summary 10  nvidia/nemotron-3.5-lightning:free  25/12/2026 16:24  75.9 s
+mean 99.8 s, median 74.3 s, from 58.2 to 237.0 s
+factor mean/22: 4.54
+Above 24.2 s: the estimate is short by a factor 4.54 (ADR 0002).
+```
+
+**What the user was told.** "Would take" is the number of pending jobs × 99.8 s, not an observed
+end:
+
+| Read on the dashboard | Announced | Would take at 99.8 s a job |
+|---|---|---|
+| [0/85, 0 failed](../evidence/c1e-staging-estimate-0-of-85.png) | about 31 min | about 2 h 21 |
+| [10/85, 0 failed](../evidence/c1e-staging-estimate-10-of-85.png) | about 28 min | about 2 h 05 |
+
+**Why this model.** It is free, and paying was ruled out. The other providers tried gave no
+summary: Mistral's free plan answered 402, Gemma's free tier 429, the instructor's gateway 503,
+and the school's Ollama server cannot be reached from Azure.
+
+**Why it is slow is not proven.** OpenRouter's catalogue lists it as a model that can reason. The
+duration times the speed logged with each job gives about 3,300 to 11,000 tokens per summary.
+That most of them are reasoning, and that this explains the durations, is an inference: the app
+does not record reasoning tokens separately.
+
+**What this does not say.** Production is configured for `ministral-14b-latest` through the
+instructor's gateway, which answered 503 that day. Nothing was measured there, so this neither
+confirms nor refutes 22 s for production.
+
+### What is done about `SECONDS_PER_JOB`
+
+**It is left at 22.** The constant is one number for every model, and 99.8 s belongs to a free
+model set by hand on staging: written into the code, it would announce about 2 h 21 for 85 jobs
+on production, where nothing supports it. So the estimate is known to be wrong on staging with
+this model, and unverified on production.
+
+What comes next is still to be decided, on a measurement of production's own model once its
+gateway answers: keep 22, take that model's mean, or, if models keep changing, reopen the rate
+read from recent jobs, rejected for now [below](#considered-options).
+
+### 120 s is not a cap on a job
+
+Summaries 4 and 7 succeeded after 190.1 s and 237.0 s, although the daemon passes a 120 s timeout
+([`summaries_generator_daemon.py:54, 258`](../../src/oceens/summaries_generator_daemon.py#L54)).
+`_post` hands that number to `requests`
+([`llm_client.py:412-426`](../../src/oceens/services/llm_client.py#L412-L426)), where it
+[limits each wait for data, not the whole response](https://requests.readthedocs.io/en/latest/user/quickstart/#timeouts).
+Checked locally on `_post` with a 2 s timeout: a server sending one blank byte a second for 6 s gets
+its answer accepted after 6.0 s, and a server silent after its headers is cut at 2.0 s. So a
+provider that keeps the connection busy can hold a job longer than 120 s. What OpenRouter sent
+during those two jobs was not recorded. The 120 s figures in this ADR and in the Design
+Document (45 jobs, 2 h 50 for 85 jobs) are therefore not an upper bound.
 
 ## What the user sees when it breaks
 
@@ -69,7 +144,7 @@ the queue.
 
 | What breaks | What the user sees | Measured or not |
 |---|---|---|
-| The mean job is *m* s, above 24.2 s | An estimate that drops more slowly than the clock, short by a factor *m*/22. At the slowest measured job (58.3 s) that is ×2.65; at the 120 s cap it is ×5.45: "about 31 min" for 85 jobs, when the survey can take up to 2 h 50. The estimate never reaches zero while the survey has jobs pending ([`_progress.py:48-55`](../../src/oceens/summary_progress/_progress.py#L48-L55)); it is only too low all the way. | Factors computed from measured durations; no run was observed with a mean above 22 s. |
+| The mean job is *m* s, above 24.2 s | An estimate that drops more slowly than the clock, short by a factor *m*/22. At the slowest measured job (58.3 s) that is ×2.65; at 120 s a job it is ×5.45: "about 31 min" for 85 jobs, when the survey takes 2 h 50. The estimate never reaches zero while the survey has jobs pending ([`_progress.py:48-55`](../../src/oceens/summary_progress/_progress.py#L48-L55)); it is only too low all the way. | Observed on staging on 25/12/2026: mean 99.8 s over 10 jobs, ×4.54 ([above](#measured-on-staging-25-december-2026)). The other factors are computed. |
 | No daemon (it crashed, or was never started) | An estimate that never moves, and a survey that never finishes. Nothing in `main.py` restarts the daemon once its process is gone ([`main.py:69-86, 149-161`](../../src/oceens/main.py#L69-L86): it is started once, in `lifespan`, and only stopped), and upstream issue 157 (tracked on the fork as ENISSAY39/OceENS_fork#22) describes a way it dies. | The crash is described upstream, not measured here. |
 | A second daemon on the same database (for example `RUN_SUMMARIES_DAEMON=1` where `launch.sh` already starts one; `main.py:72-74` says `launch.sh` does it in production) | Both daemons pick the same row, since nothing claims it. **Hypothesis, not measured:** on Ollama EPF the two calls wait for the same GPU, so each job takes up to twice as long and the estimate is up to 2× too short; on a cloud provider the estimate stays about right but every job is paid twice, and `input_tokens` / `output_tokens` record only the last call. | Not measured. |
 
@@ -100,16 +175,17 @@ over-announced while later surveys wait behind it, since it is told about the wh
   and the image runs no SSH server, so the rows cannot be read from outside.
   [`scripts/summary_job_durations.py`](../../scripts/summary_job_durations.py) reads the
   sentence from the Docker logs that `az webapp log download` returns, and prints the last 10
-  durations, their mean, the factor mean/22 and whether the mean is above 24.2 s. Read on
-  24/12/2026 on staging: the Docker logs downloaded that day cover 22 to 24/12 and hold no
-  successful job, so 22 s is still not measured on `ministral-14b-latest`
-  (ENISSAY39/OceENS_fork#39).
+  durations, their mean, the factor mean/22 and whether the mean is above 24.2 s. On
+  24/12/2026 staging's logs held no successful job; on 25/12/2026 they held the 10 jobs
+  [above](#measured-on-staging-25-december-2026) (ENISSAY39/OceENS_fork#39). 22 s is still not
+  measured on `ministral-14b-latest`.
 - **A second daemon** shows as the line "Synthèse *id* : *n* verbatims, modèle …"
   ([lines 244-250](../../src/oceens/summaries_generator_daemon.py#L244-L250)) logged twice
   for the same `summary_id` within one job's duration.
 - **A dead daemon** shows only as an absence: rows at `http_status = 0` and no new log line
-  from `oceens-summaries` for longer than the 120 s cap plus the 30 s poll
-  ([lines 52, 54](../../src/oceens/summaries_generator_daemon.py#L52-L54)).
+  from `oceens-summaries` for longer than a job plus the 30 s poll
+  ([line 52](../../src/oceens/summaries_generator_daemon.py#L52)). A job can pass 120 s
+  ([above](#120-s-is-not-a-cap-on-a-job)): a silence of 4 min was a live daemon on 25/12/2026.
 
 **Signals that are missing (TODO):** nothing compares the announced estimate with the real
 delay, and nothing alerts on any of the above. `summaries` has no column for when a job was
@@ -148,4 +224,5 @@ summaries come later than announced.
 
 Line numbers were read on `feat/28-adr-summary-estimate`, from `f2b04b7`, and re-read at
 `d89e57b` (after #33): those into `routers/pages.py`, `part_show_surveys.html` and `main.py`
-moved and were updated; the others were checked and still hold. They may move again.
+moved and were updated; the others were checked and still hold. Those of the 25 December 2026
+measurement were read at `19d5035`. They may move again.
