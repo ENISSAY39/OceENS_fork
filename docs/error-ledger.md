@@ -4,14 +4,16 @@ The place where each error of Fork production is written down and ranked. The co
 for it as a sub-issue of my Design Document (`EPF-MDE/OceENS#107`); this file is its skeleton
 in the repository, so that its structure can be read and reviewed here.
 
-**Status: skeleton, with one production error read.** Until 24 December 2026, production ran
+**Status: skeleton, with one production error read and ranked.** Until 24 December 2026, production ran
 commit `7291905`, deployed on 13 October 2026, three days before the PostHog wiring was
 merged; since the second Promotion, [run 51647503634](https://github.com/ENISSAY39/OceENS_fork/actions/runs/51647503634) (production answering `e42183f`
 from 18:56 UTC), it runs the wiring (see
 [Production signals](../README.md#production-signals-posthog-c3)). The first production rows
 were read in PostHog the same evening: one `HTTPError` from the provider test, in Error
 tracking and in Logs ([Production error read](#production-error-read-23)), and an issue list
-for #22's after ([Fix proved after deploy](#fix-proved-after-deploy)). None is invented. The
+for #22's after ([Fix proved after deploy](#fix-proved-after-deploy)). On 25 December 2026 the
+ranking query was saved and read on production: one row, the same `HTTPError`
+([Rows read](#rows-read-on-25-december-2026)). None is invented. The
 rest was read on staging, on 24 December 2026: a log line for signal 2, the before of #22, and
 its after on staging, in the container log and in PostHog Error tracking.
 
@@ -66,8 +68,18 @@ revision `e42183f`. Read in PostHog the same evening, about 19:21 to 19:28 UTC.
   (case 2 below). Nothing to fix in the fork; the provider test has still to succeed on
   production once the gateway answers (README,
   [How the fork is deployed](../README.md#how-the-fork-is-deployed)).
-- **Not ranked.** The [ranking query](#ranking-query) has not been run on production; this
-  error is read from Error tracking and Logs only.
+- **Second reading, 25 December 2026, about 13:16 UTC,** from the saved
+  [ranking query](#ranking-query): the same issue, now **8 exceptions**, still 1 user, first
+  seen 24 December 18:59:15 UTC, last seen 25 December 13:08:34 UTC
+  ([screenshot](evidence/c3c-query-errors-by-issue.png)). Production's container log, read the
+  same day, has **9** tests since the Promotion, and all 9 got HTTP 503 from the same gateway
+  URL: 24 December 18:59:15 and 19:00:02; 25 December 10:11:16, 11:29:34, 11:31:40, 12:03:25,
+  13:08:27, 13:08:29 and 13:08:34. No test has succeeded. So one 503 is in the log and not in
+  the issue's count; which one, and why, is not known (posthog-python's exception rate limit is
+  off by default, and the fork does not set it). The provider row was saved twice, at 11:31:37
+  and 12:03:18 UTC on 25 December: the log does not hold what was changed, but the next test
+  after each still called the same gateway URL. The gateway's root answered 503 again at
+  13:32:28 UTC (`curl`).
 
 ---
 
@@ -76,21 +88,24 @@ revision `e42183f`. Read in PostHog the same evening, about 19:21 to 19:28 UTC.
 Errors are ranked by **users reached first, then by rate**: an error that reached ten
 people comes before one that fired a thousand times for one.
 
-The **rate** of an error is its exceptions divided by the requests on its route, over the
-same window: how often that route fails. This is the course's definition (C3 review, step
-"Rank by the users reached, then by the rate": "The rate of an error is its errors divided by
-the requests on its route"). The course counts requests from PostHog Logs, where one logger,
-`uvicorn.access`, writes one line per request; on the course's branch, commit `666e4cb`
-(`EPF-MDE/OceENS`, `course-2026-c3-review`) adds it to the loggers sent, at
-`src/oceens/production_signals.py` lines 37-42.
+The course gives two definitions of the **rate**, and this file keeps both:
 
-Until [#24](https://github.com/ENISSAY39/OceENS_fork/issues/24)'s PR, this section divided the
-count by the time from `first_seen` to `last_seen`, as step 7 of
-[`labs/lab3.md`](../labs/lab3.md) says (lines 371-373). That measure says how often an error
-fires, not how often its route fails: with twice as many exports, twice as many errors look
-like a worse error, though the export fails just as often (the course's example: 40 failed
-out of 60 exports a day, then 80 out of 120, is two in three both weeks). The ledger follows
-the C3 review's definition. The two course texts disagree, and this file does not hide it.
+- **Lab 3's, the one the saved query sorts by.** "An error's rate is its count of exceptions
+  divided by the time from first_seen to last_seen" ([`labs/lab3.md`](../labs/lab3.md), step 7,
+  lines 371-373). [#24](https://github.com/ENISSAY39/OceENS_fork/issues/24) asks for this one,
+  and it can be computed from the exceptions alone. It says how often an error fires, not how
+  often its route fails, and it measures bursts: the first two exceptions below, 47 s apart,
+  made about 153 an hour; the same issue a day later is at 0.4.
+- **The C3 review's, worked out by hand beside it.** "The rate of an error is its errors divided
+  by the requests on its route" (step "Rank by the users reached, then by the rate"): how often
+  that route fails. With twice as many exports, twice as many errors look like a worse error
+  by Lab 3's rate, though the export fails just as often (the course's example: 40 failed out
+  of 60 exports a day, then 80 out of 120, is two in three both weeks). It is not a column of
+  the saved query: a `$exception` does not carry its route, and PostHog refuses one query over
+  both `events` and `logs` (below). The course counts requests from PostHog Logs, where one
+  logger, `uvicorn.access`, writes one line per request; on the course's branch, commit
+  `666e4cb` (`EPF-MDE/OceENS`, `course-2026-c3-review`) adds it to the loggers sent, at
+  `src/oceens/production_signals.py` lines 37-42.
 
 ### Where the requests come from
 
@@ -135,95 +150,147 @@ the C3 review's definition. The two course texts disagree, and this file does no
 ### Grouping by route
 
 A path holds ids (`/api/surveys/12/export`), so lines are grouped by **route**: drop the query
-string, then replace every all-digit segment with `{id}`. `GET /api/surveys/12/export?x=1`
-becomes `GET /api/surveys/{id}/export`. Every path parameter of the fork's routes is an integer
+string, then replace every all-digit segment with `:id`. `GET /api/surveys/12/export?x=1`
+becomes `GET /api/surveys/:id/export`. Every path parameter of the fork's routes is an integer
 id (`{survey_id}`, `{template_id}`, `{provider_id}`, `{prompt_id}`, `{user_id}`,
-`{section_id}`, `{question_id}`), so this gives back the route template.
+`{section_id}`, `{question_id}`), so this gives back the route
+template, with `:id` for the parameter.
 
 An exception does not carry its route: a `$exception` event has the user, `environment`, and
 `survey_id` for the daemon, not the path. The route of an error is read from its issue's stack:
 the handler in the top frame of the fork's code, and the decorator above it. For example
 `export_sondage_csv` is `GET /api/surveys/{survey_id}/export`
 ([`routers/surveys.py`](../src/oceens/routers/surveys.py) lines 781-782). A daemon error has no
-route, so it has no rate by this definition: read its surveys reached instead (below).
+route, so it has no rate by the C3 review's definition: read its surveys reached (below).
 
-### The query, in two parts, over one window
+### The two saved queries
 
-Both parts read the same window: the last 7 days.
+Saved on 25 December 2026 in PostHog project Oceens-Fork (308882), both on the dashboard
+[Fork Production](https://eu.posthog.com/project/308882/dashboard/1247041)
+([screenshot](evidence/c3c-dashboard-fork-production.png)). Both read the same window: since the
+Promotion of 24 December 2026, 18:56 UTC.
 
-1. **Errors** (SQL insight on `events`, the course's query at `labs/lab3.md` line 275,
-   restricted to the window and ordered by users reached):
+1. **[Production errors by issue, with users reached](https://eu.posthog.com/project/308882/insights/qyhnql1i)**,
+   the ranking:
 
    ```sql
    SELECT properties.$exception_issue_id AS issue,
           any(properties.$exception_types) AS types,
           count() AS exceptions,
-          count(DISTINCT distinct_id) AS users,
+          countDistinctIf(distinct_id, distinct_id LIKE '%@%') AS users,
           count(DISTINCT properties.survey_id) AS surveys,
+          greatest(countDistinctIf(distinct_id, distinct_id LIKE '%@%'), count(DISTINCT properties.survey_id)) AS reached,
+          round(count() * 3600 / nullIf(dateDiff('second', min(timestamp), max(timestamp)), 0), 1) AS rate_per_hour,
           min(timestamp) AS first_seen,
-          max(timestamp) AS last_seen
+          max(timestamp) AS last_seen,
+          any(properties.$exception_functions) AS functions
    FROM events
    WHERE event = '$exception'
      AND properties.environment = 'production'
-     AND timestamp > now() - INTERVAL 7 DAY
+     AND timestamp >= toDateTime('2026-12-24T18:56:00Z')
    GROUP BY issue
-   ORDER BY users DESC, exceptions DESC
+   ORDER BY reached DESC, rate_per_hour DESC
    ```
 
-2. **Requests per route** (PostHog Logs, service `oceens`, environment `production`, same 7
-   days). A draft in SQL:
+   - `users` counts only the ids that hold an `@`, the signed-in emails. posthog-python gives
+     an event with no signed-in user a random id, which would count as one more user each time.
+   - `reached` is `users`, or `surveys` for the daemon, the only code that sets `survey_id`.
+   - `rate_per_hour` is Lab 3's rate. It is empty when all the exceptions fall in the same
+     second (a single one, for example).
+   - `functions` lists the functions of the stack, from the one that caught the exception to
+     the one that raised it: it is how a row is matched to a route, and to the defects of
+     [Left for later](#left-for-later).
+
+2. **[Production requests by route](https://eu.posthog.com/project/308882/insights/pEsSWCO7)**,
+   the requests the C3 review's rate divides by:
 
    ```sql
    SELECT concat(
             extract(body, '"([A-Z]+) '), ' ',
-            replaceRegexpAll(extract(body, '"[A-Z]+ ([^ ?]+)'), '/[0-9]+', '/{id}')
+            replaceRegexpAll(extract(body, '"[A-Z]+ ([^ ?]+)'), '/[0-9]+', '/:id')
           ) AS route,
           count() AS requests
    FROM logs
    WHERE service_name = 'oceens'
      AND resource_attributes['deployment.environment'] = 'production'
-     AND body LIKE '%HTTP/%'
-     AND timestamp > now() - INTERVAL 7 DAY
+     AND body LIKE '- - "% HTTP/%'
+     AND body NOT LIKE '%/static/%'
+     AND timestamp >= toDateTime('2026-12-24T18:56:00Z')
    GROUP BY route
    ORDER BY requests DESC
+   LIMIT 1000
    ```
 
-   **Not checked.** PostHog's public docs, read on 24 December 2026, list no SQL table for
-   logs: [posthog.com/docs/sql](https://posthog.com/docs/sql) queries `events` and sends to the
-   app's SQL tab for the list of tables, and
-   [posthog.com/docs/logs](https://posthog.com/docs/logs) names the web app, MCP and an API as
-   the ways to query logs. The table `logs` and its columns `body`, `service_name`,
-   `resource_attributes` and `timestamp` above are therefore guesses to check in the SQL tab
-   before saving. If no such table exists, count the same lines in the Logs search, one route
-   at a time.
-3. **Rate**, per row of part 1: its exceptions divided by the requests of its route in part 2.
-   Rows are then read by users reached (surveys reached for `oceens-summaries`), then by rate.
+   It is a second query because PostHog keeps `logs` on another cluster than `events`, and its
+   SQL refuses a query that reads both (PostHog's source, `posthog/hogql/workload.py`, read on
+   25 December 2026). PostHog keeps logs 14 days by default
+   ([posthog.com/docs/logs/start-here](https://posthog.com/docs/logs/start-here)), so from
+   7 January 2027 this query starts to lose the first requests while the exceptions stay: the
+   requests counted are therefore copied below when they are read.
 
-- Saved query: *Production errors by issue, with users reached* (the course's name for it).
-  TODO(saved-query URL): paste the PostHog URL once the query is saved on production.
-- **Not run yet.** Neither part has been run on production data. Production could send
-  nothing until [run 51647503634](https://github.com/ENISSAY39/OceENS_fork/actions/runs/51647503634) replaced `7291905` with `e42183f` (24 December 2026, 18:56 UTC); rows are
-  possible from then on. TODO(production rows): run both parts with `'production'`, window
-  from 24 December 2026 18:56 UTC, and copy the rows here, or a dated "no row".
-- Columns to copy with every row: issue, route, users reached, surveys reached, exceptions,
-  requests on the route, rate, `first_seen`, `last_seen`, `environment`.
+### Rows read on 25 December 2026
 
-| Date read | Issue | Route | Users reached | Surveys reached | Exceptions | Requests on route | Rate | first_seen | last_seen | Environment | Status |
-|-----------|-------|-------|--------------:|----------------:|-----------:|------------------:|-----:|------------|-----------|-------------|--------|
-| TODO | TODO: copy the saved query's rows, or write "no row" with the date | | | | | | | | | | |
+Read about 13:16 UTC, on results computed about 13:11. The first table is **every row** the
+ranking returned: one ([screenshot](evidence/c3c-query-errors-by-issue.png); PostHog displays
+UTC+1 there, the times below are UTC).
+
+| Date read | Issue | Types | Exceptions | Users | Surveys | Reached | Rate per hour (Lab 3) | first_seen | last_seen | Functions | Route | Requests on route | Exceptions / requests (C3 review) | Status |
+|-----------|-------|-------|-----------:|------:|--------:|--------:|----------------------:|------------|-----------|-----------|-------|------------------:|----------------------------------:|--------|
+| 25 December 2026, ~13:16 UTC | `01a2a96c-086a-77b3-a146-be38cc7068fe` | `HTTPError` | 8 | 1 | 0 | 1 | 0.4 | 24 December 2026, 18:59:15 | 25 December 2026, 13:08:34 | `test_provider`, `list_models`, `_list_models` | `GET /backend/providers/:id/test` | 9 | 8 / 9 = 0.89 | Open: the instructor's gateway answers 503 ([Production error read](#production-error-read-23)) |
+
+The last four columns are not in the saved query: the route is read from `functions`
+([`providers.py`](../src/oceens/routers/llm/providers.py) line 395), the requests from the second
+query, the division is made by hand.
+
+**Looked at first: this `HTTPError`.** It is the only row, so the ranking has nothing to
+separate yet: neither `reached` nor the rate has put it before another error. It is still the
+one to look at, because it reached a user (`reached` 1, the signed-in admin) and it keeps coming
+back (0.4 an hour over 18 hours, last seen minutes before the read; 8 of the 9 requests of its
+route). Looking at it leads outside the app: the 503 comes from the instructor's gateway, and
+there is nothing to fix in the fork.
+
+The requests, 22 rows ([query and row count](evidence/c3c-query-requests-by-route.png),
+[20 of the rows](evidence/c3c-insight-requests-by-route.png)):
+
+| Route | Requests |
+|-------|---------:|
+| `GET /` | 168 |
+| `GET /dashboard/admin` | 94 |
+| `GET /favicon.ico` | 59 |
+| `GET /backend/providers` | 12 |
+| `GET /backend/providers/:id/test` | 9 |
+| `GET /dev/login` | 9 |
+| `HEAD /dev/login` | 7 |
+| `HEAD /` | 6 |
+| `GET /backend/providers/:id/edit` | 4 |
+| `POST /backend/providers/:id/update` | 2 |
+| `HEAD /favicon.ico` | 2 |
+| `GET /healthz`, `GET /robots933456.txt`, `GET /api/surveys/:id/visualisation`, `GET /backend/providers/new`, `GET /dashboard/survey-create`, `GET /backend/llm/costs`, `POST /dev/login`, `GET /login`, `GET /favicon.png` | 1 each |
+| 2 more rows, below the fold of the screenshot (the container log has two routes not listed above, one request each: `POST /backend/providers/create`, `GET /backend/templates`) | not read |
+
+**PostHog does not hold everything production did.** Checked against production's container log
+over the same window (to 13:11 UTC), downloaded on 25 December 2026:
+
+- `GET /backend/providers/:id/test`: 9 requests in both, but the log shows that all 9 failed
+  with a 503, and PostHog has 8 exceptions. The route failed 9 times out of 9, not 8.
+- `GET /`: 368 in the log, 168 in PostHog. `GET /backend/llm/costs`: 2 in the log, 1 in PostHog.
+  The other 18 routes read above have the same count in both.
+
+Why these are missing is not known. Until it is, a count read in PostHog is a minimum, and a
+rate worked out from it is checked against the container log when it decides something.
 
 How to read the ranking here:
 
 - The daemon reports as `oceens-summaries`
   ([`summaries_generator_daemon.py`](../src/oceens/summaries_generator_daemon.py) line 335), a
-  single identity, so every daemon error reaches **one user** however many programme managers
-  wait on it. Its errors rank low by users reached; read its `survey_id` property instead (line
-  362). It serves no request, so its errors have no rate.
+  single identity with no `@`: its errors show 0 in `users`, however many programme managers
+  wait on it. They are ranked by `surveys`, from its `survey_id` property (line 362). It serves
+  no request, so its errors have Lab 3's rate and not the C3 review's.
 - A request with no signed-in user has no email to report, so it reaches nobody by name
   ([`main.py`](../src/oceens/main.py) lines 187-188).
 - Requests nobody made by hand count too: the deploy's wait polls `/dev/login`
   ([`action.yml`](../.github/actions/deploy-to-app-service/action.yml) line 128). They add to
-  that route's requests only, and lower only its rate.
+  that route's requests only, and lower only its rate by the C3 review's definition.
 
 ## Left for later
 
@@ -231,6 +298,39 @@ Two defects found while reporting the caught exceptions ([PR
 #16](https://github.com/ENISSAY39/OceENS_fork/pull/16)). They are left as found, on purpose,
 and each has the condition that reopens it. The PR's Brief forbade changing the answer a user
 gets, so the exceptions are now reported and the answers are unchanged.
+
+**Decided on production rows, read 25 December 2026, about 13:16 UTC**
+([#25](https://github.com/ENISSAY39/OceENS_fork/issues/25)), window since 24 December 2026,
+18:56 UTC. The saved query
+[Production errors by issue, with users reached](https://eu.posthog.com/project/308882/insights/qyhnql1i)
+returned one row, the provider test's `HTTPError`
+([Rows read](#rows-read-on-25-december-2026)), whose `functions` are `test_provider`,
+`list_models` and `_list_models`: **no row** for any of the code paths below.
+
+| Code path | Row in the saved query | Exceptions | Users reached | Requests on its routes (container log) | Decision |
+|-----------|------------------------|-----------:|--------------:|---------------------------------------:|----------|
+| `delete_survey_with_relations` (defect 1, and its message in defect 2) | no row, 25 December 2026 | 0 | 0 | 0 on `DELETE /api/surveys/:id` and `POST /api/surveys/:id/delete` | Leave for later |
+| `remove_survey_student` (defect 2) | no row, 25 December 2026 | 0 | 0 | 0 on `DELETE /api/surveys/:id/students` | Leave for later |
+
+What "no row" is worth here:
+
+- **The query would show them.** Both `except` blocks call `report_caught_exception` before they
+  answer (`helpers.py` line 191, `students.py` line 203), so neither failure is swallowed. The
+  function that catches is in the stack PostHog receives, so its name would be in `functions`,
+  as `test_provider` is in the row above.
+- **It does not say that these paths work.** Production's container log has no request on these
+  three routes in the window: nobody deleted a survey or removed a student, so nothing could
+  fail.
+- **One exception out of 9 is missing from PostHog's count** in the same window
+  ([Rows read](#rows-read-on-25-december-2026)), so a single failure could be missed there. For
+  `remove_survey_student`, the request line would still show it, with status 500. For
+  `delete_survey`, it would not: the route answers 200 or 303 even when the deletion failed
+  (defect 1), so the exception is the only signal, and the other trace is the survey still on
+  the dashboard.
+
+The triggers below are watched in that saved query, on the dashboard
+[Fork Production](https://eu.posthog.com/project/308882/dashboard/1247041), by reading it: no PostHog
+alert is set.
 
 ### 1. `delete_survey` ignores the response its helper returns
 
@@ -242,9 +342,11 @@ gets, so the exceptions are now reported and the answers are unchanged.
   (lines 773-774).
 - **What each side sees.** The user is told "Sondage supprimé avec succès." or is redirected to
   the dashboard, and the survey is still there. PostHog receives the exception.
-- **Why it is left.** Fixing it changes what the user is told, which PR #16 ruled out.
-- **Trigger to fix.** Whichever comes first: a row in the saved query whose stack passes
-  through `delete_survey_with_relations`; or any other change to `delete_survey` or to that
+- **Decision: leave for later.** Fixing it changes what the user is told, which PR #16 ruled
+  out, and production has no row for it (0 exceptions, 0 users reached, read 25 December 2026).
+- **Trigger to fix.** Whichever comes first: one row in the
+  [saved query](https://eu.posthog.com/project/308882/insights/qyhnql1i) with
+  `delete_survey_with_relations` in `functions`; or any other change to `delete_survey` or to that
   helper.
 
 ### 2. A missing `f` prefix: the user would read `{e}` literally
@@ -253,14 +355,17 @@ gets, so the exceptions are now reported and the answers are unchanged.
   ([`routers/students.py`](../src/oceens/routers/students.py) line 205) and `"Impossible de
   retirer ce sondage. ({e})"` ([`services/helpers.py`](../src/oceens/services/helpers.py) line
   193). Both strings hold `({e})` without the `f` that would fill it in.
-- **Why it is left.** Same Brief: the answer does not change in that PR. It is also a
+- **Decision: leave for later.** Same Brief: the answer does not change in that PR, and
+  production has no row for either path (0 exceptions, 0 users reached, read 25 December
+  2026). It is also a
   decision, not only a typo. Adding the `f` puts the exception's text in the answer, which can
   carry database details; `routers/summaries.py` lines 106 and 160 already do that. The
   alternative is to drop `({e})`. Decide that before fixing.
 - **Order.** The helper's message at `helpers.py:193` never reaches a user while defect 1
   stands, since its caller drops it. Fix defect 1 first.
-- **Trigger to fix.** Whichever comes first: a row in the saved query from
-  `remove_survey_student`; a fix of defect 1; or any other edit of these two handlers.
+- **Trigger to fix.** Whichever comes first: one row in the
+  [saved query](https://eu.posthog.com/project/308882/insights/qyhnql1i) with
+  `remove_survey_student` in `functions`; a fix of defect 1; or any other edit of these two handlers.
 
 ## Fix proved after deploy
 

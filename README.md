@@ -536,7 +536,7 @@ What the running application reports about itself to a PostHog project: its **er
 | A context for what is sent | `context(identity, **tags)`, lines 153-170: an exception leaving it is sent with `identity` as the user and `tags` as properties, then raised unchanged. It does nothing when the signals are off. |
 | An exception the code catches | `report_caught_exception(exception)`, lines 173-180. A caught exception never leaves its context, so each `except` that answers for itself calls this before answering, and the answer does not change. 35 call sites. |
 | The web server, one identity per request | [`main.py`](src/oceens/main.py) lines 182-189: a middleware opens a context per request with the signed-in user's email (`identity=user and user.get("email")`). `start()` and `stop()` are at lines 140 and 165. |
-| The logs sent, one line per request | `start()` puts the log handler on the root logger and on each named logger that does not propagate to it (lines 119-127). The web server names `uvicorn`, `uvicorn.error` and `uvicorn.access` ([`main.py`](src/oceens/main.py) lines 136-142). `uvicorn.access` writes one line per request (method, path, status, no user); the client address is replaced by `-` before it is sent (`_without_client_address()`, lines 44-56), so the requests of each route can be counted beside its errors: the rate the [Error Ledger](docs/error-ledger.md#ranking-query) ranks by. Logs are free up to 10 GB a month ([posthog.com/pricing](https://posthog.com/pricing), read on 24 December 2026). |
+| The logs sent, one line per request | `start()` puts the log handler on the root logger and on each named logger that does not propagate to it (lines 119-127). The web server names `uvicorn`, `uvicorn.error` and `uvicorn.access` ([`main.py`](src/oceens/main.py) lines 136-142). `uvicorn.access` writes one line per request (method, path, status, no user); the client address is replaced by `-` before it is sent (`_without_client_address()`, lines 44-56), so the requests of each route can be counted beside its errors: the C3 review's rate, worked out in the [Error Ledger](docs/error-ledger.md#ranking-query). Logs are free up to 10 GB a month ([posthog.com/pricing](https://posthog.com/pricing), read on 24 December 2026). |
 | The summaries daemon | [`summaries_generator_daemon.py`](src/oceens/summaries_generator_daemon.py): `start("oceens-summaries")` at line 323, `distinct_id` `oceens-summaries` at line 335 (its errors are counted in surveys, not users), and a `survey_id` tag around each summary at line 362. |
 | Tests | [`tests/test_production_signals.py`](tests/test_production_signals.py), against a local stub of PostHog's ingestion host: nothing starts when unset, a partial setting refuses to start, a route that raises answers the same 500 off or on, a caught exception is sent with the user's email and the same answer, the daemon's provider failures are sent as `oceens-summaries` with their `survey_id`, a request line of `uvicorn.access` reaches PostHog Logs with `deployment.environment` and without the client address, which the other handlers still get. |
 
@@ -558,7 +558,8 @@ token from the Environment's `POSTHOG_PROJECT_TOKEN` secret (see
 secret is missing.
 
 **Read on production since 24 December 2026.** One action of mine, read in PostHog both as a
-log line and as an error; nothing else from production is claimed here.
+log line and as an error, then the ranking of production's errors, read on 25 December;
+nothing else from production is claimed here.
 
 - **Production runs the wiring since 24 December 2026, 18:56 UTC.** Until then it ran
   `7291905`, from the first Promotion (run `38384524251`, 13 October 2026), three days before
@@ -589,8 +590,12 @@ log line and as an error; nothing else from production is claimed here.
   ([stack](docs/evidence/c3a-production-httperror-stacktrace.png),
   [properties](docs/evidence/c3a-production-httperror-properties.png)). The 503 came from the
   instructor's gateway, which was down, not from the fork (Error Ledger,
-  [Production error read](docs/error-ledger.md#production-error-read-23)). Not read on
-  production yet: the [ranking query](docs/error-ledger.md#ranking-query) (#24).
+  [Production error read](docs/error-ledger.md#production-error-read-23)).
+- **Production's errors are ranked by a saved query** (#24),
+  [Production errors by issue, with users reached](https://eu.posthog.com/project/308882/insights/qyhnql1i),
+  on the dashboard [Fork Production](https://eu.posthog.com/project/308882/dashboard/1247041). Read on
+  25 December 2026, about 13:16 UTC: one row, the same `HTTPError`, 8 exceptions, 1 user reached
+  ([Rows read](docs/error-ledger.md#rows-read-on-25-december-2026)).
 - **Staging has received the wiring**, with every deploy of the default branch since PR #15
   (for example runs `38960317440` and `39010671386`). Exceptions provoked on staging on
   24 December 2026 were read in PostHog Error tracking, project Oceens-Fork: `StaleDataError`
@@ -600,7 +605,7 @@ log line and as an error; nothing else from production is claimed here.
   [Fix proved after deploy](docs/error-ledger.md#fix-proved-after-deploy).
 
 What was read from the code and the pull requests, and what is left to do with it, is in
-[docs/error-ledger.md](docs/error-ledger.md): the ranking query, two defects left for later,
+[docs/error-ledger.md](docs/error-ledger.md): the ranking and its rows, two defects left for later,
 a fix still to be proved after a deploy, and the
 [signals that were missing or misled](docs/error-ledger.md#signals-that-were-missing-or-misled).
 
@@ -918,8 +923,10 @@ Mistral. So the gateway app was unavailable; the app named its status right. Its
 showed that page at 19:25:20 UTC, by the page's own clock
 ([screenshot](docs/evidence/c3a-production-gateway-503.png)). Both clicks also reached
 PostHog, as two Warn lines in Logs and one `HTTPError` issue in Error tracking, both
-`production` ([Production signals](#production-signals-posthog-c3)). **TODO:** test
-the row again once the gateway answers. When it does, the generation ping relays the same
+`production` ([Production signals](#production-signals-posthog-c3)). Seven more tests on
+25 December 2026, 10:11 to 13:08 UTC, got the same 503 (production's container log), and the
+gateway's root still answered 503 at 13:32:28 UTC. **TODO:** test the row again once the
+gateway answers. When it does, the generation ping relays the same
 `MISTRAL_API_KEY`, which Mistral answered with HTTP 402 "You need a subscription to access
 this API" on staging the same day (see the
 [Error Ledger](docs/error-ledger.md#2-serveur-injoignable-for-a-provider-that-had-answered-misleading)).
