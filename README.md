@@ -642,7 +642,7 @@ OceENS/
 │   └── check_cycles.py           #   Rejects import cycles between packages
 │
 ├── docs/
-│   ├── smoke-test.md             #   Manual validation procedure (CI runs only the tests and the two checks)
+│   ├── smoke-test.md             #   Manual checks beyond CI's `architecture` and `test` jobs: fresh clone, Docker, exit codes, LLM key
 │   ├── c1-non-functional.md      #   The summaries-delay requirement and its evidence (C1)
 │   ├── error-ledger.md           #   Error Ledger skeleton: ranking, left for later (C3)
 │   ├── c2-cost-of-a-push.md      #   What one push costs in CI, and what was cut (C2.g)
@@ -1149,13 +1149,15 @@ ran in the second Promotion, run
 <!-- BEGIN cost-of-one-push (C2.g, #20): edit the figures in docs/c2-cost-of-a-push.md, not here -->
 ### Cost of one push (C2.g)
 
-Measured on the fork's 44 `architecture` runs, read-only, on 11 December 2026. The fork is
-public, so GitHub bills **0 minutes** for every run (`timing` endpoint, all 51 runs); the
+Measured on the fork's 44 `architecture` runs, read-only, on 11 December 2026; the push to the
+default branch was measured again on 25 December 2026, on its last 10 successful runs. The fork is
+public, so GitHub bills **0 minutes** for every run (`timing` endpoint, all 51 runs on 11 December); the
 billed-equivalent is what a private repository would pay, each job rounded up to the minute.
 
 | One push | Job time | Billed-equivalent |
 |----------|----------|-------------------|
-| To the default branch (`architecture`, `test`, `deploy to staging`) | 82 to 141 s, median 107 s (10 runs) | 4 min |
+| To the default branch (`architecture`, `test`, `deploy to staging`), 11 December | 82 to 141 s, median 107 s (10 runs) | 4 min |
+| To the default branch, 25 December: the deploy now waits for the new container (gap 1 above) | 260 to 435 s, median 278.5 s (10 runs) | 6 to 7 min (9 min once) |
 | To a pull request's branch, before this change (a push run and a pull request run) | 40 to 59 s, median 49 s (7 commits) | 4 min |
 | To a pull request's branch, now (the pull request run alone) | 30 s, measured on run `48809176923` (no `push` run started) | 2 min |
 
@@ -1229,12 +1231,14 @@ and `test` (line 19), are required before anything is merged into the default br
   ([`architecture.yml`](.github/workflows/architecture.yml) line 31), and the Promotion only
   takes a run whose deploy to staging passed. So a red commit is stopped twice: the ruleset
   keeps it out of the default branch, and the pipeline would not deploy it anyway.
-- **Screenshots.** The rulesets page is only visible to the owner, so two screenshots are in
+- **Screenshots.** The rulesets page is only visible to the owner, so three screenshots are in
   [`docs/evidence/`](docs/evidence/README.md):
   [`c2c-ruleset.png`](docs/evidence/c2c-ruleset.png) (the rulesets list, with
-  `required-checks` active) and [`c2c-pr12-blocked.png`](docs/evidence/c2c-pr12-blocked.png)
+  `required-checks` active), [`c2c-pr12-blocked.png`](docs/evidence/c2c-pr12-blocked.png)
   (the merge box of PR #12: `test` red, all four checks marked Required, the merge button
-  disabled).
+  disabled) and [`c2c-pr12-blocked-reason.png`](docs/evidence/c2c-pr12-blocked-reason.png)
+  (the same box with the button's tooltip, "Merging is blocked due to failing merge
+  requirements").
 
 ---
 

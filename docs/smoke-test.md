@@ -2,13 +2,25 @@
 
 The repository's automated tests are still few (`uv run pytest`; the dev sign-in's are
 #85). CI exists: on every pull request and on every push to the default branch,
-`.github/workflows/architecture.yml` runs two checks, `architecture` (`tach check` and
-`check_cycles.py`) and `test` (`pytest`), and its deploy to staging waits for `/dev/login` to answer;
-`.github/workflows/promote.yml` promotes staging's image to production. But no step of that pipeline starts the application
-from a fresh clone, checks an exit code on an invalid configuration, or exercises the
-summaries daemon, so most behaviour is still unchecked until you run this. This procedure
-runs entirely **outside the process**: start from a fresh clone, start the application, and
-observe what it answers and with which exit code.
+`.github/workflows/architecture.yml` runs two jobs, `architecture` (`tach check` and
+`check_cycles.py`) and `test` (`pytest`). On a push to the default branch, it then builds
+the image, deploys it to staging and waits for `/dev/login` to answer with the deployed
+commit; `.github/workflows/promote.yml` promotes staging's image to production.
+
+The `test` job does exercise the summaries daemon: `tests/test_summaries_daemon.py` seeds a
+database, starts the application with uvicorn in its own process with
+`RUN_SUMMARIES_DAEMON=1`, waits for `/dev/login` to answer 200, and checks that one pending
+summary leaves the queue at `http_status` 200. The provider there is a local stub, not a real
+one. No step of the pipeline covers the rest, which is what this procedure is for:
+
+- the start a new developer does: `.env` copied from `.env.example`, then `uv run oceens`
+  (step 1);
+- `docker compose up --build` (step 2); a pull request does not build the image at all;
+- the exit code on an invalid configuration (step 3);
+- the daemon without an LLM key, and a real provider called with your own key (steps 4 and 5).
+
+This procedure runs entirely **outside the process**: start from a fresh clone, start the
+application, and observe what it answers and with which exit code.
 
 Run it before proposing a change that touches startup, configuration, dependencies or the
 container.
