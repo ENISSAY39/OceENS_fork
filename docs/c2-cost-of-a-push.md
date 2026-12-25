@@ -4,8 +4,10 @@ What one push to the fork costs in CI, measured on its real runs, what was chang
 cost less, and what still makes a build drift. Issue: ENISSAY39/OceENS_fork#20.
 
 Every figure was read on 11 December 2026, read-only, from `ENISSAY39/OceENS_fork`: the 44
-runs of `architecture.yml` (2 October to 11 December 2026) and the one `promote` run. Line
-numbers are those of the commit that adds this page, and may move with later commits.
+runs of `architecture.yml` (2 October to 11 December 2026) and the one `promote` run. The
+exception is the push to the default branch, which costs more since then and was
+[measured again on 25 December 2026](#the-default-branch-push-measured-again-on-25-december-2026).
+Line numbers are those of the commit that adds this page, and may move with later commits.
 
 ## How it was measured
 
@@ -40,7 +42,7 @@ minute. That is the cost to cut, since a job of 9 s bills as much as a job of 59
 
 | One push | Runs | Job time | Billed-equivalent | Billed |
 |----------|------|----------|-------------------|--------|
-| **To the default branch** (deploys) | 1 run, 3 jobs | 82 to 141 s, median 107 s (10 runs) | **4 min** (3 min once) | 0 |
+| **To the default branch** (deploys), on 11 December; [6 to 7 min on 25 December](#the-default-branch-push-measured-again-on-25-december-2026) | 1 run, 3 jobs | 82 to 141 s, median 107 s (10 runs) | **4 min** (3 min once) | 0 |
 | **To a branch with an open pull request** | 2 runs, 4 jobs | 40 to 59 s, median 49 s (7 commits) | **4 min** | 0 |
 | To a branch with no pull request | 1 run, 2 jobs | 20 and 24 s (2 runs) | 2 min | 0 |
 | The Promotion (by hand) | 1 run, 2 jobs | 5 s + 115 s (run `38384524251`) | 3 min | 0 |
@@ -66,7 +68,8 @@ minute. That is the cost to cut, since a job of 9 s bills as much as a job of 59
   | `c4d22f6` | `39010531526`, 32 s | `39010612999`, 25 s | 57 s |
 
   Every job is under a minute, so each run bills 2 minutes and each commit 4. Merging the pull
-  request then pays the default-branch push, 4 minutes, once more.
+  request then pays the default-branch push once more: 4 minutes on 11 December, 6 to 7 on
+  25 December.
 - **Where the deploy's time goes**, in run `48770399113` (77 s): the step `Build and push the
   image, unless it exists` took 38 s. Of that, the build's `RUN` layers took 2.9 s (`apt-get`),
   5.9 s (`uv sync --frozen --no-install-project`) and 1.2 s (`uv sync --frozen`), exporting the
@@ -132,9 +135,51 @@ branches other than the default one: the 7 push runs in the table above, 5 older
 `claude/epic-noether-4z93r1`) would not run at all now: a branch with no pull request gets no
 check until one is opened. Open a draft pull request to have them, or run the checks locally
 (`uv run pytest`, `uv run tach check`, `uv run python scripts/check_cycles.py`). The branch
-name is also written twice now, on lines 4 and 32: renaming the default branch means changing
-both (the fourth gap of
+name is also written in the workflow, on line 4 only: line 32 reads the repository's default
+branch since [PR #30](https://github.com/ENISSAY39/OceENS_fork/pull/30). Renaming the default
+branch still means changing line 4, or no push would start the workflow (the fourth gap of
 [What the pipeline does not catch](../README.md#what-the-pipeline-does-not-catch-c2f)).
+
+## The default-branch push, measured again on 25 December 2026
+
+The last 10 successful push runs of `architecture.yml` on the default branch, read on
+25 December 2026 with the same commands and counted the same way:
+
+| Run | `architecture` | `test` | `deploy to staging` | Job time | Billed-equivalent |
+|-----|----------------|--------|---------------------|----------|-------------------|
+| `51593083651` | 12 s | 27 s | 288 s | 327 s | 7 min |
+| `51593507696` | 12 s | 31 s | 232 s | 275 s | 6 min |
+| `51600220122` | 12 s | 22 s | 229 s | 263 s | 6 min |
+| `51601817802` | 13 s | 24 s | 229 s | 266 s | 6 min |
+| `51608854360` | 11 s | 20 s | 292 s | 323 s | 7 min |
+| `51624800829` | 13 s | 25 s | 263 s | 301 s | 7 min |
+| `51639633127` | 9 s | 24 s | 227 s | 260 s | 6 min |
+| `51647175286` | 10 s | 29 s | 396 s | 435 s | 9 min |
+| `51780050807` | 13 s | 23 s | 227 s | 263 s | 6 min |
+| `51794294081` | 9 s | 27 s | 246 s | 282 s | 7 min |
+
+So 260 to 435 s, median 278.5 s, and 6 or 7 billed-equivalent minutes (9 once), where the
+11 December measurement gave 82 to 141 s, median 107 s, and 4 minutes. GitHub still bills 0:
+the `timing` endpoint of run `51794294081` returns `total_ms: 0`.
+
+**Why it rose: the deploy now waits for the new container.** Since
+[PR #30](https://github.com/ENISSAY39/OceENS_fork/pull/30) (commit `1ec7607`), the deploy's
+last step ends only when `/dev/login` answers with the deployed commit, not on the first `200`,
+which the previous container could give. The step's own log line gives the wait, "*N* s after
+the image was set":
+
+| Runs | Wait | `deploy to staging` | Billed-equivalent, whole push |
+|------|------|---------------------|-------------------------------|
+| The last 3 before the change (`48770399113`, `48810563251`, `48810712641`, 11 December) | 0 to 5 s | 75 to 82 s | 4 min |
+| The first 3 after it (`48810976786`, `48818205556`, `48819130494`, 11 December) | 93 to 109 s | 167 to 189 s | 5 to 6 min |
+| The 10 runs above (24 and 25 December) | 142 to 329 s | 227 to 396 s | 6 to 9 min |
+
+Building and pushing the image did not get slower: 35 to 58 s in the 10 runs above, 38 to
+46 s in the last 3 before the change. Why the wait itself grew from 93 to 109 s on 11 December
+to 142 to 329 s two weeks later was not looked into.
+
+The reduction above is not affected: it is about pushes to a pull request's branch, which
+deploy nothing.
 
 ## What already kept the cost down
 
@@ -161,7 +206,8 @@ both (the fourth gap of
   import and export. The deploy took 77 s there: minus 9 s it is still over a minute, so still
   2 billed-equivalent minutes. Not done: it means replacing the build step (lines 84-88) with
   `docker/setup-buildx-action` and `docker/build-push-action`, for a gain smaller than the
-  spread between two deploys (60 to 118 s).
+  spread between two deploys (60 to 118 s). With the longer deploys of 25 December (227 to
+  396 s), the same 9 s would have saved a minute in one run of the 10, `51794294081` (246 s).
 
 ## Base images pinned by digest
 
