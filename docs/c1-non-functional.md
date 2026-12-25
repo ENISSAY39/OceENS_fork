@@ -203,8 +203,11 @@ announced).
 [ADR 0002](adr/0002-summaries-queue-gives-the-estimate-at-22-s-per-job.md): the condition
 in one sentence (exactly one summaries daemon, and a mean job at or below 24.2 s), what a
 user sees when it breaks, the signal that would show it, and the alternatives rejected. It
-also says until what N requirement D holds without an estimate (245 jobs typical, 45 at the
-cap).
+also says until what N requirement D holds without an estimate (245 jobs typical, 45 at
+120 s a job), and records the one measurement on staging, on 25 December 2026: a mean of 99.8 s
+over 10 jobs with a free model set by hand, so an estimate 4.54 times too short. Production's
+model is not measured. Two of those jobs passed 120 s, so the 2 h 50 above is not an upper
+bound.
 
 **Not done yet, in this part:**
 

@@ -808,7 +808,9 @@ an estimated time shown instead of a bare "12/45". The evidence, criterion by cr
 
 > **Where the estimate stops holding.** One summaries daemon, a mean job at or below 24.2 s,
 > and until what N requirement D holds without an estimate: see
-> [ADR 0002](docs/adr/0002-summaries-queue-gives-the-estimate-at-22-s-per-job.md).
+> [ADR 0002](docs/adr/0002-summaries-queue-gives-the-estimate-at-22-s-per-job.md). On staging,
+> on 25 December 2026, with a free model set by hand, the mean was 99.8 s: the estimate was
+> 4.54 times too short. Production's model is not measured.
 
 ---
 
