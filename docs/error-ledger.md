@@ -4,12 +4,16 @@ The place where each error of Fork production is written down and ranked. The co
 for it as a sub-issue of my Design Document (`EPF-MDE/OceENS#107`); this file is its skeleton
 in the repository, so that its structure can be read and reviewed here.
 
-**Status: skeleton.** No production signal has been read yet: production runs commit
-`7291905`, deployed on 13 October 2026, three days before the PostHog wiring was merged (see
-[Production signals](../README.md#production-signals-posthog-c3)). No production row below
-comes from PostHog, and none is invented. What was read so far comes from staging, on 24
-December 2026: a log line for signal 2, the before of #22, and its after on staging, read in the
-container log and in PostHog Error tracking ([Fix proved after deploy](#fix-proved-after-deploy)).
+**Status: skeleton, with one production error read.** Until 24 December 2026, production ran
+commit `7291905`, deployed on 13 October 2026, three days before the PostHog wiring was
+merged; since the second Promotion, [run 51647503634](https://github.com/ENISSAY39/OceENS_fork/actions/runs/51647503634) (production answering `e42183f`
+from 18:56 UTC), it runs the wiring (see
+[Production signals](../README.md#production-signals-posthog-c3)). The first production rows
+were read in PostHog the same evening: one `HTTPError` from the provider test, in Error
+tracking and in Logs ([Production error read](#production-error-read-23)), and an issue list
+for #22's after ([Fix proved after deploy](#fix-proved-after-deploy)). None is invented. The
+rest was read on staging, on 24 December 2026: a log line for signal 2, the before of #22, and
+its after on staging, in the container log and in PostHog Error tracking.
 
 - TODO(ledger issue): open the Error Ledger as a sub-issue of the Design Document and link it
   here. This file does not replace it, and nothing has been opened on GitHub from here.
@@ -18,6 +22,52 @@ container log and in PostHog Error tracking ([Fix proved after deploy](#fix-prov
   ([`action.yml`](../.github/actions/deploy-to-app-service/action.yml) line 88); every error
   carries an `environment` property, `staging` or `production`
   ([`production_signals.py`](../src/oceens/core/production_signals.py) line 97).
+
+## Production error read (#23)
+
+The first error read from production's own signals ([#23](https://github.com/ENISSAY39/OceENS_fork/issues/23),
+C3.a). It was provoked by one action: "Tester" on the provider row "Ollama EPF" in
+production's `/backend/providers`, clicked at 18:59:15 and 19:00:02 UTC on 24 December 2026,
+revision `e42183f`. Read in PostHog the same evening, about 19:21 to 19:28 UTC.
+
+- **PostHog project:** Oceens-Fork (id 308882).
+- **Error tracking:** issue `HTTPError`, id `01a2a96c-086a-77b3-a146-be38cc7068fe`, at
+  `https://eu.posthog.com/project/308882/error-tracking/01a2a96c-086a-77b3-a146-be38cc7068fe`.
+  Message: `503 Server Error: Service Unavailable for url:
+  https://epf-mde-course-gateway.azurewebsites.net/oceens/<token>/v1/models`. 2 occurrences,
+  0 sessions, 1 user (the signed-in admin), tagged Handled. Stack: `_list_models`
+  (`oceens/services/llm_client.py` line 443, `response.raise_for_status()`), `list_models`
+  (line 456), `test_provider` (`oceens/routers/llm/providers.py` line 433). Properties:
+  `environment` `production`, library `posthog-python 7.60.0`. Its two exceptions were listed
+  21 and 22 minutes before the stack was read, and the volume chart puts first and last seen
+  side by side at about 18:59-19:00. Sent by `report_caught_exception(error)`,
+  [`providers.py`](../src/oceens/routers/llm/providers.py) line 442. Screenshots:
+  [stack](evidence/c3a-production-httperror-stacktrace.png),
+  [properties](evidence/c3a-production-httperror-properties.png).
+- **Logs:** filters `severity_level = warn` and `deployment.environment = production`, last
+  hour: 2 lines, service `oceens`, written by `logger.warning("Test fournisseur %s : HTTP %s :
+  %s", ...)`, [`providers.py`](../src/oceens/routers/llm/providers.py) line 447 (logger
+  `uvicorn`):
+
+  ```text
+  2026-12-24 19:00:02.826  Test fournisseur Ollama EPF : HTTP 503 : 503 Server Error: Service Unavailable for url: https://epf-mde-course-gateway.azurewebsites.net/oceens/<token>/v1/models
+  2026-12-24 18:59:15.288  Test fournisseur Ollama EPF : HTTP 503 : 503 Server Error: Service Unavailable for url: https://epf-mde-course-gateway.azurewebsites.net/oceens/<token>/v1/models
+  ```
+
+  PostHog shows these times in UTC: they match the container log's `18:59:15.2900333Z` and
+  `19:00:02.8271016Z` to 2 ms (case 2 below), and the chart's axis for the last hour ran
+  18:28-19:25 when the gateway's own page said 19:25:20 UTC. The severity facet of the same
+  view also counts 3 Error and 201 Info lines for `production` in that hour; they were not
+  opened. Screenshot: [Logs](evidence/c3a-production-logs-test-fournisseur.png).
+- **Cause:** the instructor's gateway was down, not the fork. Its root answered App Service's
+  own "503 Service Unavailable" page at 19:04-19:06 UTC (read with `curl`) and still at
+  19:25:20 UTC (the page's own clock, in a browser:
+  [screenshot](evidence/c3a-production-gateway-503.png)). The fork named the status right
+  (case 2 below). Nothing to fix in the fork; the provider test has still to succeed on
+  production once the gateway answers (README,
+  [How the fork is deployed](../README.md#how-the-fork-is-deployed)).
+- **Not ranked.** The [ranking query](#ranking-query) has not been run on production; this
+  error is read from Error tracking and Logs only.
 
 ---
 
@@ -151,9 +201,10 @@ Both parts read the same window: the last 7 days.
 
 - Saved query: *Production errors by issue, with users reached* (the course's name for it).
   TODO(saved-query URL): paste the PostHog URL once the query is saved on production.
-- **Not run yet.** Neither part has been run on production data, and they cannot be yet:
-  production runs commit `7291905` until the next Promotion, an image that sends neither
-  exceptions nor logs.
+- **Not run yet.** Neither part has been run on production data. Production could send
+  nothing until [run 51647503634](https://github.com/ENISSAY39/OceENS_fork/actions/runs/51647503634) replaced `7291905` with `e42183f` (24 December 2026, 18:56 UTC); rows are
+  possible from then on. TODO(production rows): run both parts with `'production'`, window
+  from 24 December 2026 18:56 UTC, and copy the rows here, or a dated "no row".
 - Columns to copy with every row: issue, route, users reached, surveys reached, exceptions,
   requests on the route, rate, `first_seen`, `last_seen`, `environment`.
 
@@ -213,13 +264,15 @@ gets, so the exceptions are now reported and the answers are unchanged.
 
 ## Fix proved after deploy
 
-TODO. A fix is proved only by rows read on production before and after a Promotion, and no
-fix has been through one yet. Production has not been promoted since 13 October 2026 (one
-`promote` run exists), so the first before/after pair can only come after the next Promotion.
+TODO. A fix is proved only by rows read on production before and after a Promotion. The
+first fix to go through one is #22's: [run 51647503634](https://github.com/ENISSAY39/OceENS_fork/actions/runs/51647503634), 24 December 2026, deployed `e42183f` (which holds
+PR #47's `348fda3`) to production, answering that revision from 18:56 UTC. No production row
+can exist from before: production ran `7291905`, which sent nothing. After, one issue list was
+read on production (below); it shows the error absent, not the fix at work.
 
 | Error (ledger row) | Fix commit | Deployed to staging by run | Promoted by run | Rows before | Rows after | Proved? |
 |--------------------|------------|----------------------------|-----------------|-------------|------------|---------|
-| Summaries daemon stops on a row deleted mid-write (`StaleDataError`, then `PendingRollbackError`; #22, upstream EPF-MDE/OceENS#157). | [PR #47](https://github.com/ENISSAY39/OceENS_fork/pull/47), merged 24 December 2026 16:27 UTC as `348fda3` | Run 51624800829, job "deploy to staging", success 24 December 2026 16:33 UTC, revision `348fda3` (read in `x-oceens-revision` on `/dev/login` before the reproduction) | not yet | **Staging only**, read 24 December 2026 ~16:10 UTC: issue `PendingRollbackError` (id `01a2a8b0-2089-7173-9ebf-486a8a8a6824`), caused by `StaleDataError`, caused by `ConnectTimeout`; 1 exception, 1 user (the daemon's identity), 1 survey (`survey_id` 4), first and last seen 24 December ~15:34 UTC, `environment` `staging`. Screenshots: [stack](evidence/c3e-before-pendingrollback-stacktrace.png), [properties](evidence/c3e-before-pendingrollback-properties.png), [issue list](evidence/c3e-before-error-tracking-list.png). Reproduction below. No production row: production runs `7291905`. | **Staging only**, 24 December 2026 17:21-17:31 UTC, read in the container log and on the dashboard: the deleted row is dropped ("Synthèse 1 supprimée pendant sa génération : abandonnée.", 17:22:45), no `PendingRollbackError`, and the daemon goes on: after a new generation, one row fails about every 60 s ("0/85 [...] (5 en échec)" at 17:29:17; before the fix, "(0 en échec)" with no daemon left). PostHog Error tracking, read 24 December 2026 ~17:35 UTC, last hour: 2 issues only, `StaleDataError` (id `01a2a913-ac4e-71a3-b6e7-9965abc7dd19`; 2 occurrences, 1 user, `survey_id` 4, `environment` `staging`, tagged Handled, raised in `finish_summary` line 131: the one sent on purpose) and `ConnectTimeout` (id `01a2a8b0-208b-7341-8f3b-2f928dfd65df`; 7 occurrences, 1 user, `environment` `staging`); no `PendingRollbackError`. Screenshots: [issue list](evidence/c3e-after-staging-error-tracking-list.png), [`StaleDataError` stack](evidence/c3e-after-staging-staledataerror-stacktrace.png), [`StaleDataError` properties](evidence/c3e-after-staging-staledataerror-properties.png), [`ConnectTimeout` stack](evidence/c3e-after-staging-connecttimeout-stacktrace.png), [`ConnectTimeout` properties](evidence/c3e-after-staging-connecttimeout-properties.png). Reproduction below. Production: not yet, after the next Promotion. | not yet: production pending |
+| Summaries daemon stops on a row deleted mid-write (`StaleDataError`, then `PendingRollbackError`; #22, upstream EPF-MDE/OceENS#157). | [PR #47](https://github.com/ENISSAY39/OceENS_fork/pull/47), merged 24 December 2026 16:27 UTC as `348fda3` | Run 51624800829, job "deploy to staging", success 24 December 2026 16:33 UTC, revision `348fda3` (read in `x-oceens-revision` on `/dev/login` before the reproduction) | [run 51647503634](https://github.com/ENISSAY39/OceENS_fork/actions/runs/51647503634), 24 December 2026 18:52-18:56 UTC: skipped run 51647175286 (`248dd61`, deploy still running), promoted `ghcr.io/enissay39/oceens_fork:e42183f…` from run 51639633127; production answers `x-oceens-revision: e42183f…` from 18:56:29 UTC | **Staging only**, read 24 December 2026 ~16:10 UTC: issue `PendingRollbackError` (id `01a2a8b0-2089-7173-9ebf-486a8a8a6824`), caused by `StaleDataError`, caused by `ConnectTimeout`; 1 exception, 1 user (the daemon's identity), 1 survey (`survey_id` 4), first and last seen 24 December ~15:34 UTC, `environment` `staging`. Screenshots: [stack](evidence/c3e-before-pendingrollback-stacktrace.png), [properties](evidence/c3e-before-pendingrollback-properties.png), [issue list](evidence/c3e-before-error-tracking-list.png). Reproduction below. No production row: production ran `7291905`, which sent nothing, until the Promotion. | **Staging only**, 24 December 2026 17:21-17:31 UTC, read in the container log and on the dashboard: the deleted row is dropped ("Synthèse 1 supprimée pendant sa génération : abandonnée.", 17:22:45), no `PendingRollbackError`, and the daemon goes on: after a new generation, one row fails about every 60 s ("0/85 [...] (5 en échec)" at 17:29:17; before the fix, "(0 en échec)" with no daemon left). PostHog Error tracking, read 24 December 2026 ~17:35 UTC, last hour: 2 issues only, `StaleDataError` (id `01a2a913-ac4e-71a3-b6e7-9965abc7dd19`; 2 occurrences, 1 user, `survey_id` 4, `environment` `staging`, tagged Handled, raised in `finish_summary` line 131: the one sent on purpose) and `ConnectTimeout` (id `01a2a8b0-208b-7341-8f3b-2f928dfd65df`; 7 occurrences, 1 user, `environment` `staging`); no `PendingRollbackError`. Screenshots: [issue list](evidence/c3e-after-staging-error-tracking-list.png), [`StaleDataError` stack](evidence/c3e-after-staging-staledataerror-stacktrace.png), [`StaleDataError` properties](evidence/c3e-after-staging-staledataerror-properties.png), [`ConnectTimeout` stack](evidence/c3e-after-staging-connecttimeout-stacktrace.png), [`ConnectTimeout` properties](evidence/c3e-after-staging-connecttimeout-properties.png). Reproduction below. **Production**, PostHog Error tracking, project Oceens-Fork, last hour, read 24 December 2026 ~19:27 UTC (window from about 18:27, so it covers the deploy of 18:56): one issue only, `HTTPError` (id `01a2a96c-086a-77b3-a146-be38cc7068fe`; 2 occurrences, 1 user, `environment` `production`: the provider test, [Production error read](#production-error-read-23)); no `PendingRollbackError`. No `environment` filter was set, so the list covers staging too. Screenshot: [issue list](evidence/c3e-after-production-error-tracking-list.png). This shows the error absent from production in that hour, not that the fix ran there: the reproduction (deleting a survey's summaries while one is being written) was not run on production. | **Not proved on production.** No production row before exists (production sent nothing before the Promotion), and the production after shows only an absence, with the trigger not run. Staging has both (above), but the rule of this section asks for production rows. |
 
 **#22 before, on staging** (revision `5c6874b`, 24 December 2026, times UTC). No LLM was
 called: the summaries used a fake provider, "Faux fournisseur", whose base URL
@@ -314,9 +367,11 @@ A signal is **missing** when something went wrong and nothing said so, and **mis
 it said something other than what was true. Each case gives what was seen, what was actually
 happening, how it was found, and the commit or PR that closed the gap, or why it stays open.
 Cases 1 to 3 come from the code, the pull requests and the logs; **none of them was observed
-as a PostHog row**. Since then, two things were read in PostHog, both on staging on 24 December
-2026: a log line showing that case 2 now reads right, and the rows of #22's before, from which
-case 4 comes. TODO: add each case a production row misleads once rows exist.
+as a PostHog row**. Since then, PostHog was read on 24 December 2026: on staging, a log line
+showing that case 2 now reads right, and the rows of #22's before, from which case 4 comes; on
+production, the provider test's `HTTPError`, which closes case 1's last open point and shows
+case 2 reading right there. No production row has misled so far. TODO: add each case a
+production row misleads once one does.
 
 ### 1. Caught exceptions were invisible (missing)
 
@@ -340,11 +395,13 @@ case 4 comes. TODO: add each case a production row misleads once rows exist.
   - [PR #16](https://github.com/ENISSAY39/OceENS_fork/pull/16), merged 17 October 2026, 20
     sites: `a701c70` (the provider test), `f5164dd` (the survey, template, student, user and
     summary routes) and `c4d22f6` (the survey-deletion helper).
-- **Still open.** That one of them arrives on production. On staging, they arrived on 24
-  December 2026: `ConnectTimeout` and `ConnectionError` (85) from the daemon's model check, and
+- **Arrived on production.** The provider test's caught `HTTPError` of 18:59:15 and 19:00:02
+  UTC, 24 December 2026, is in Error tracking as issue `01a2a96c-086a-77b3-a146-be38cc7068fe`,
+  2 occurrences, `environment` `production`, tagged Handled
+  ([Production error read](#production-error-read-23)). On staging, they arrived the same day:
+  `ConnectTimeout` and `ConnectionError` (85) from the daemon's model check, and
   `ConnectTimeout` from the provider test
-  ([screenshot](evidence/c3e-before-error-tracking-list.png)). The README's TODO(evidence)
-  ([Production signals](../README.md#production-signals-posthog-c3)) is not updated here.
+  ([screenshot](evidence/c3e-before-error-tracking-list.png)).
 
 ### 2. "Serveur injoignable" for a provider that had answered (misleading)
 
@@ -412,6 +469,35 @@ case 4 comes. TODO: add each case a production row misleads once rows exist.
     generation ping (`ping_generation`), which named HTTP statuses before `821b5c6` too: it
     shows the signal reading right, not the fix itself. The 401 on the model listing, which
     `821b5c6` changed, is shown by the tests above only.
+  - **On production**, 24 December 2026, revision `e42183f` (the first production image with
+    `821b5c6`), times UTC: "Tester" on "Ollama EPF" answered "Le fournisseur a répondu HTTP
+    503 (voir les logs serveur)." at 18:59:15 and 19:00:02. Before `821b5c6` it would have
+    read "Serveur injoignable". Container log
+    (`/appsvctmp/volatile/logs/runtime/container.log`, read through Kudu; token replaced):
+
+    ```text
+    2026-12-24T18:59:15.2900333Z WARNING:  Test fournisseur Ollama EPF : HTTP 503 : 503 Server Error: Service Unavailable for url: https://epf-mde-course-gateway.azurewebsites.net/oceens/<token>/v1/models
+    ```
+
+    The 503 is the gateway's own: at 19:04-19:06 the gateway answered `503` to
+    `GET <base>/models` with and without the key, and to `GET /` on its root, with App
+    Service's "503 Service Unavailable" page (README,
+    [How the fork is deployed](../README.md#how-the-fork-is-deployed)); its root still did at
+    19:25:20 UTC ([screenshot](evidence/c3a-production-gateway-503.png)). Read in PostHog the
+    same evening: both lines in Logs, Warn, `production`, at 18:59:15.288 and 19:00:02.826
+    ([screenshot](evidence/c3a-production-logs-test-fournisseur.png)), and the `HTTPError` in
+    Error tracking, 2 occurrences, `environment` `production`
+    ([stack](evidence/c3a-production-httperror-stacktrace.png)); details in
+    [Production error read](#production-error-read-23).
+- **Found on the way, open: the provider's URL is written in the line.** The warning prints the
+  `HTTPError`, whose message ends with the URL called. On production that URL carries the
+  gateway's token, so the token is in the container log line above. The same message is what
+  the route sends to Error tracking (`report_caught_exception(error)`), and the line goes to
+  PostHog Logs through the `uvicorn` logger: both were read there on 24 December 2026 with the
+  token in clear (the exception's message, and the two Warn lines). So anyone who can read the
+  PostHog project can read the token. The screenshots in `evidence/` hide it under a black box;
+  the rows in PostHog do not. Not fixed: the line and the exception would have to drop the
+  URL's path, or the token would have to move out of the URL.
 - **Found on the way, left.** The French messages already in `providers.py` are stored
   double-encoded (already in `0da8b48`, the file's first commit under that path), so the ping's "Clé d'API refusée" reaches the browser as
   "ClÃ© d'API refusÃ©e" (as do "Non authentifiÃ©." and "AccÃ¨s refusÃ©."). The two messages
@@ -421,10 +507,10 @@ case 4 comes. TODO: add each case a production row misleads once rows exist.
 
 | What was seen | What it suggested | What was actually happening | How it was found | Closed by, or why open |
 |---------------|-------------------|-----------------------------|------------------|------------------------|
-| No row from production | Production has no errors | Production runs an image built before the wiring: nothing could be sent. "No row" means "not wired" until a Promotion ships it. | Comparing the only Promotion, run 38384524251 (commit `7291905`, 13 October), with the merge of [PR #15](https://github.com/ENISSAY39/OceENS_fork/pull/15) on 16 October | Open: nothing to fix in the code; it closes with the next Promotion. |
+| No row from production | Production has no errors | Production runs an image built before the wiring: nothing could be sent. "No row" means "not wired" until a Promotion ships it. | Comparing the only Promotion, run 38384524251 (commit `7291905`, 13 October), with the merge of [PR #15](https://github.com/ENISSAY39/OceENS_fork/pull/15) on 16 October | Closed by the Promotion: production runs the wiring since run 51647503634 (24 December 2026, 18:56 UTC). From then on, "no row" is a real "no row". |
 | A daemon error with one user reached | A minor error | The daemon's identity is one distinct user, `oceens-summaries`: its errors are counted in surveys, not users. | Reading `summaries_generator_daemon.py` lines 333-335 | Open by design: the daemon has one identity. The ranking reads its `survey_id` instead ([Ranking query](#ranking-query)). |
 | An error in Error tracking for `delete_survey` | The user was told it failed | The user was told it succeeded, and the survey is still there. | Reading the code while reporting the caught exceptions ([PR #16](https://github.com/ENISSAY39/OceENS_fork/pull/16), "Left as found") | Open: defect 1 in [Left for later](#left-for-later), with its trigger. `surveys.py` lines 759 and 773-774. |
-| The deploy's `/dev/login` answers 200, 0 to 1 s after the image is set (all 9 staging deploys read) | The new revision is up | The wait cannot tell which revision answers, and a previous container may still be serving. Not a PostHog signal, but the same kind of mistake. | Reading the logs of the 9 staging deploys | Closed for staging by #30: the app names its commit (`tests/test_revision.py`) and the wait compares it; first run of it, `48810976786`. Open for the Promotion, which has not run since ([README, What the pipeline does not catch](../README.md#what-the-pipeline-does-not-catch-c2f)). |
+| The deploy's `/dev/login` answers 200, 0 to 1 s after the image is set (all 9 staging deploys read) | The new revision is up | The wait cannot tell which revision answers, and a previous container may still be serving. Not a PostHog signal, but the same kind of mistake. | Reading the logs of the 9 staging deploys | Closed for staging by #30: the app names its commit (`tests/test_revision.py`) and the wait compares it; first run of it, `48810976786`. Closed for the Promotion too: run 51647503634 waited 209 s on `e42183f`, through 13 headerless `200`s from the previous container ([README, What the pipeline does not catch](../README.md#what-the-pipeline-does-not-catch-c2f)). |
 
 ### 4. A dead daemon: absent from Logs (missing), and a progress that still counts down (misleading)
 
