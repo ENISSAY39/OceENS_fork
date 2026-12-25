@@ -1,10 +1,10 @@
-"""PreToolUse hook for the Agent tool: isolate sub-agents, and ask before launching one.
+"""PreToolUse hook for the Agent tool: a sub-agent must be isolated in a worktree.
 
 A sub-agent that can write must run in its own git worktree (isolation = "worktree"),
 otherwise several parallel agents edit the same checkout and the same branch.
 - not isolated: deny, with the message telling the model to retry with isolation;
-- isolated: ask the user (permission prompt) before the agent starts;
-- read-only agent types (and an unreadable payload): no prompt, no block.
+- isolated: no decision, so the agent starts without a prompt from this hook;
+- read-only agent types (and an unreadable payload): no block.
 """
 
 import json
@@ -24,25 +24,6 @@ def main() -> None:
     if subagent_type in READ_ONLY_TYPES:
         return
     if tool_input.get("isolation") == "worktree":
-        # Isolated: still ask the user before the agent starts.
-        summary = (
-            f"Launch a sub-agent in its own worktree?\n"
-            f"- task: {tool_input.get('description') or '(no description)'}\n"
-            f"- type: {subagent_type}\n"
-            f"- model: {tool_input.get('model') or 'default'}, "
-            f"effort: {tool_input.get('effort') or 'default'}\n"
-            f"- background: {bool(tool_input.get('run_in_background'))}"
-        )
-        json.dump(
-            {
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "ask",
-                    "permissionDecisionReason": summary,
-                }
-            },
-            sys.stdout,
-        )
         return
 
     reason = (

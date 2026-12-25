@@ -5,6 +5,17 @@
         ]
     },
     "hooks": {
+        "UserPromptSubmit": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/delegate-to-agents.py\"",
+                        "timeout": 10
+                    }
+                ]
+            }
+        ],
         "PreToolUse": [
             {
                 "matcher": "Agent|Task",
