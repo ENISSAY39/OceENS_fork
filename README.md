@@ -1136,10 +1136,12 @@ ran in the second Promotion, run
      `51639633127`, whose `deploy to staging` ran under the new condition.
 5. **The 700 s limit is not measured on this plan. Open.** The limit (`action.yml` lines
    119-121 and 130) is the one upstream measured on its own plan (`EPF-MDE/OceENS#169`). Here
-   the longest wait seen is 109 s, the first wait on the revision (run `48810976786`, gap 1
-   above); the one before it was 77 s, production's first deploy. So 700 s is about six
-   times the slowest of two slow waits. One sample is not a measure, and it was not a cold
-   start on purpose.
+   the longest wait seen is 329 s (run `51647175286`, 24 December 2026), so 700 s is about
+   twice that. The last 10 successful staging deploys, read on 25 December 2026, waited 142 to
+   329 s, against 93 to 109 s for the first three waits on the revision, on 11 December
+   ([the runs](docs/c2-cost-of-a-push.md#the-default-branch-push-measured-again-on-25-december-2026)).
+   The margin is thinner than those first waits suggested. These are ordinary deploys, none a
+   cold start on purpose, so they do not validate the limit.
    **What would reveal it:** deploy to a cold app ten times (a restart, or a fresh app),
    record the time until the new revision answers (which gap 1 now makes meaningful), and set
    the limit from the worst case with a margin. Prove the failing path once too: an image

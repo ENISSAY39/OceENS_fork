@@ -135,8 +135,9 @@ branches other than the default one: the 7 push runs in the table above, 5 older
 `claude/epic-noether-4z93r1`) would not run at all now: a branch with no pull request gets no
 check until one is opened. Open a draft pull request to have them, or run the checks locally
 (`uv run pytest`, `uv run tach check`, `uv run python scripts/check_cycles.py`). The branch
-name is also written twice now, on lines 4 and 32: renaming the default branch means changing
-both (the fourth gap of
+name is also written in the workflow, on line 4 only: line 32 reads the repository's default
+branch since [PR #30](https://github.com/ENISSAY39/OceENS_fork/pull/30). Renaming the default
+branch still means changing line 4, or no push would start the workflow (the fourth gap of
 [What the pipeline does not catch](../README.md#what-the-pipeline-does-not-catch-c2f)).
 
 ## The default-branch push, measured again on 25 December 2026
